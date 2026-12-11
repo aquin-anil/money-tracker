@@ -1,0 +1,6 @@
+{
+  "name": "PennyTrack",
+  "description": "Premium personal money manager for tracking expenses, budgets, wallets, savings goals, recurring bills, and financial analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
