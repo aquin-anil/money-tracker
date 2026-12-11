@@ -2,6 +2,11 @@
 
 **PennyTrack** is a native, offline-first personal finance Android application built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Room Database**, **DataStore**, **Jetpack Navigation Compose**, and **Vico Charts**.
 
+## Download APK from GitHub
+- **Direct Download**: Download [`releases/PennyTrack-debug.apk`](./releases/PennyTrack-debug.apk) directly from this repository (click the file in GitHub and select **Download raw file**).
+- **Automated Releases & Builds**: Pushing to `main` or tagging a release (e.g., `v1.0.0`) automatically builds a fresh `PennyTrack-debug.apk` via GitHub Actions (`.github/workflows/build-apk.yml`) and attaches it under **Actions → Artifacts** and **Releases**.
+- **Install on Android**: Open the downloaded `.apk` file on your Android device and allow installation from your browser or file manager if prompted.
+
 ## Key Features
 - **Main Dashboard**: Total available balance with one-tap privacy masking, monthly income/expense/remaining budget tiles, expense breakdown donut chart, monthly spending Vico trend chart, quick Add Expense / Add Income actions, and recent transaction history.
 - **Transaction Management**: Full CRUD for income & expenses with strict monetary validation, duplicate submission protection, 11 pre-seeded categories, wallet & payment method tracking (UPI, Cash, Bank Transfer, Cards, Digital Wallet), date picker, notes, live search, and multi-criteria filters.
