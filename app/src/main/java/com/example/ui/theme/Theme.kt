@@ -2,6 +2,7 @@ package com.example.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccentPalette
 import com.example.data.model.ThemeMode
 
 @Immutable
@@ -47,6 +49,14 @@ private val DarkFintechColors = FintechColors(
     heroEnd = Color(0xFF0B3646)
 )
 
+private val AmoledFintechColors = DarkFintechColors.copy(
+    cardElevated = AmoledElevated,
+    cardBorder = AmoledBorder,
+    heroStart = Color(0xFF040914),
+    heroMid = Color(0xFF081629),
+    heroEnd = Color(0xFF07232B)
+)
+
 private val LightFintechColors = FintechColors(
     income = Emerald600,
     incomeContainer = Emerald100,
@@ -65,65 +75,83 @@ private val LightFintechColors = FintechColors(
 
 val LocalFintechColors = staticCompositionLocalOf { DarkFintechColors }
 
-private val PennyTrackDarkColorScheme = darkColorScheme(
-    primary = Emerald400,
-    onPrimary = Navy950,
-    primaryContainer = Color(0xFF0B3530),
-    onPrimaryContainer = Emerald100,
-    secondary = Cyan400,
-    onSecondary = Navy950,
-    secondaryContainer = Color(0xFF0C3042),
-    onSecondaryContainer = Cyan100,
-    tertiary = Amber400,
-    onTertiary = Navy950,
-    background = Navy950,
-    onBackground = TextPrimaryDark,
-    surface = Navy900,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = Navy850,
-    onSurfaceVariant = TextSecondaryDark,
-    surfaceContainerLowest = Navy950,
-    surfaceContainerLow = Navy900,
-    surfaceContainer = Navy850,
-    surfaceContainerHigh = Navy800,
-    surfaceContainerHighest = Navy700,
-    outline = Navy600,
-    outlineVariant = Color(0xFF1C2B52),
-    error = Rose400,
-    onError = Navy950,
-    errorContainer = Color(0xFF3B1324),
-    onErrorContainer = Rose100
-)
+private fun buildDarkColorScheme(isAmoled: Boolean, accentPalette: AccentPalette): ColorScheme {
+    val primary = if (accentPalette == AccentPalette.CYAN) Cyan400 else Emerald400
+    val primaryContainer = if (accentPalette == AccentPalette.CYAN) Color(0xFF0C3042) else Color(0xFF0B3530)
+    val onPrimaryContainer = if (accentPalette == AccentPalette.CYAN) Cyan100 else Emerald100
+    val secondary = if (accentPalette == AccentPalette.CYAN) Emerald400 else Cyan400
+    val secondaryContainer = if (accentPalette == AccentPalette.CYAN) Color(0xFF0B3530) else Color(0xFF0C3042)
+    val onSecondaryContainer = if (accentPalette == AccentPalette.CYAN) Emerald100 else Cyan100
 
-private val PennyTrackLightColorScheme = lightColorScheme(
-    primary = Emerald600,
-    onPrimary = Color.White,
-    primaryContainer = Emerald100,
-    onPrimaryContainer = Emerald900,
-    secondary = Cyan600,
-    onSecondary = Color.White,
-    secondaryContainer = Cyan100,
-    onSecondaryContainer = Color(0xFF083344),
-    tertiary = Amber600,
-    onTertiary = Color.White,
-    background = Slate50,
-    onBackground = TextPrimaryLight,
-    surface = Color.White,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = Slate100,
-    onSurfaceVariant = TextSecondaryLight,
-    surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Slate50,
-    surfaceContainer = Color.White,
-    surfaceContainerHigh = Slate100,
-    surfaceContainerHighest = Slate200,
-    outline = Slate300,
-    outlineVariant = Slate200,
-    error = Rose600,
-    onError = Color.White,
-    errorContainer = Rose100,
-    onErrorContainer = Color(0xFF881337)
-)
+    return darkColorScheme(
+        primary = primary,
+        onPrimary = Navy950,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = Navy950,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = Amber400,
+        onTertiary = Navy950,
+        background = if (isAmoled) AmoledBlack else Navy950,
+        onBackground = TextPrimaryDark,
+        surface = if (isAmoled) AmoledBlack else Navy900,
+        onSurface = TextPrimaryDark,
+        surfaceVariant = if (isAmoled) AmoledSurface else Navy850,
+        onSurfaceVariant = TextSecondaryDark,
+        surfaceContainerLowest = if (isAmoled) AmoledBlack else Navy950,
+        surfaceContainerLow = if (isAmoled) AmoledSurface else Navy900,
+        surfaceContainer = if (isAmoled) AmoledSurface else Navy850,
+        surfaceContainerHigh = if (isAmoled) AmoledElevated else Navy800,
+        surfaceContainerHighest = if (isAmoled) AmoledBorder else Navy700,
+        outline = if (isAmoled) AmoledBorder else Navy600,
+        outlineVariant = if (isAmoled) AmoledBorder else Color(0xFF1C2B52),
+        error = Rose400,
+        onError = Navy950,
+        errorContainer = Color(0xFF3B1324),
+        onErrorContainer = Rose100
+    )
+}
+
+private fun buildLightColorScheme(accentPalette: AccentPalette): ColorScheme {
+    val primary = if (accentPalette == AccentPalette.CYAN) Cyan600 else Emerald600
+    val primaryContainer = if (accentPalette == AccentPalette.CYAN) Cyan100 else Emerald100
+    val onPrimaryContainer = if (accentPalette == AccentPalette.CYAN) Color(0xFF083344) else Emerald900
+    val secondary = if (accentPalette == AccentPalette.CYAN) Emerald600 else Cyan600
+    val secondaryContainer = if (accentPalette == AccentPalette.CYAN) Emerald100 else Cyan100
+    val onSecondaryContainer = if (accentPalette == AccentPalette.CYAN) Emerald900 else Color(0xFF083344)
+
+    return lightColorScheme(
+        primary = primary,
+        onPrimary = Color.White,
+        primaryContainer = primaryContainer,
+        onPrimaryContainer = onPrimaryContainer,
+        secondary = secondary,
+        onSecondary = Color.White,
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = onSecondaryContainer,
+        tertiary = Amber600,
+        onTertiary = Color.White,
+        background = Slate50,
+        onBackground = TextPrimaryLight,
+        surface = Color.White,
+        onSurface = TextPrimaryLight,
+        surfaceVariant = Slate100,
+        onSurfaceVariant = TextSecondaryLight,
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = Slate50,
+        surfaceContainer = Color.White,
+        surfaceContainerHigh = Slate100,
+        surfaceContainerHighest = Slate200,
+        outline = Slate300,
+        outlineVariant = Slate200,
+        error = Rose600,
+        onError = Color.White,
+        errorContainer = Rose100,
+        onErrorContainer = Color(0xFF881337)
+    )
+}
 
 val PennyTrackShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -136,16 +164,23 @@ val PennyTrackShapes = Shapes(
 @Composable
 fun PennyTrackTheme(
     themeMode: ThemeMode = ThemeMode.DARK,
+    accentPalette: AccentPalette = AccentPalette.EMERALD,
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.DARK -> true
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (themeMode) {
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
         ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.SYSTEM -> systemDark
     }
+    val isAmoled = themeMode == ThemeMode.AMOLED
 
-    val colorScheme = if (darkTheme) PennyTrackDarkColorScheme else PennyTrackLightColorScheme
-    val fintechColors = if (darkTheme) DarkFintechColors else LightFintechColors
+    val colorScheme = if (isDark) buildDarkColorScheme(isAmoled, accentPalette) else buildLightColorScheme(accentPalette)
+    val fintechColors = when {
+        isAmoled -> AmoledFintechColors
+        isDark -> DarkFintechColors
+        else -> LightFintechColors
+    }
 
     CompositionLocalProvider(LocalFintechColors provides fintechColors) {
         MaterialTheme(

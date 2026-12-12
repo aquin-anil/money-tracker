@@ -112,8 +112,8 @@ fun RecurringScreen(
     var editingItem by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
     var deletingItem by remember { mutableStateOf<RecurringTransactionEntity?>(null) }
 
-    val sevenDaysAhead = remember { System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000 }
     val upcoming = remember(state.recurringTransactions) {
+        val sevenDaysAhead = System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000
         state.recurringTransactions.filter { it.isActive && it.nextDueDateMillis <= sevenDaysAhead }
     }
 
@@ -353,12 +353,17 @@ private fun RecurringEditorDialog(
 ) {
     var title by remember { mutableStateOf(existing?.title ?: "") }
     var amountText by remember {
-        mutableStateOf(existing?.amount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
+        mutableStateOf(existing?.amount?.let { CurrencyFormatter.formatEditableAmount(it) } ?: "")
     }
     var type by remember { mutableStateOf(existing?.type ?: TransactionType.EXPENSE) }
     var frequency by remember { mutableStateOf(existing?.frequency ?: RecurringFrequency.MONTHLY) }
     var paymentMethod by remember { mutableStateOf(existing?.paymentMethod ?: PaymentMethod.UPI) }
-    var walletId by remember { mutableLongStateOf(existing?.walletId ?: wallets.firstOrNull()?.id ?: 1L) }
+    var walletId by remember {
+        val initialWallet = existing?.walletId?.takeIf { id -> wallets.any { it.id == id } }
+            ?: wallets.firstOrNull()?.id
+            ?: 1L
+        mutableLongStateOf(initialWallet)
+    }
     var dueDateMillis by remember {
         mutableLongStateOf(existing?.nextDueDateMillis ?: (System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000))
     }
@@ -369,19 +374,22 @@ private fun RecurringEditorDialog(
     val availableCats = remember(categories, type) {
         categories.filter { it.type == type || it.name.equals("Other", true) }
     }
-    var selectedCategory by remember(type) {
-        mutableStateOf(
-            existing?.let { e -> categories.find { it.id == e.categoryId } } ?: availableCats.firstOrNull()
-        )
+    var selectedCategory by remember(type, existing?.id) {
+        val matchingExisting = existing?.let { e -> availableCats.find { it.id == e.categoryId } }
+        mutableStateOf(matchingExisting ?: availableCats.firstOrNull())
     }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = dueDateMillis)
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = CurrencyFormatter.localMillisToUtcPickerDate(dueDateMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { dueDateMillis = it }
+                    pickerState.selectedDateMillis?.let {
+                        dueDateMillis = CurrencyFormatter.utcPickerDateToLocalPreservingTime(it, dueDateMillis)
+                    }
                     showDatePicker = false
                 }) { Text("Select") }
             },
@@ -449,6 +457,16 @@ private fun RecurringEditorDialog(
                             selected = walletId == w.id,
                             onClick = { walletId = w.id },
                             label = { Text(w.name) }
+                        )
+                    }
+                }
+                Text("Payment Method", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PaymentMethod.entries.forEach { method ->
+                        FilterChip(
+                            selected = paymentMethod == method,
+                            onClick = { paymentMethod = method },
+                            label = { Text(method.label) }
                         )
                     }
                 }

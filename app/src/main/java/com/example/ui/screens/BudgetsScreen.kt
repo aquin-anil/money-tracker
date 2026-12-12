@@ -78,7 +78,7 @@ import kotlin.math.roundToInt
 @Composable
 fun BudgetsScreen(
     state: PennyTrackUiState,
-    onSaveBudget: (id: Long, categoryId: Long?, categoryName: String, limit: Double, threshold: Int) -> Unit,
+    onSaveBudget: (id: Long, categoryId: Long?, categoryName: String, limit: Double, threshold: Int, rolloverEnabled: Boolean) -> Unit,
     onDeleteBudget: (BudgetEntity) -> Unit,
     onOpenGoals: () -> Unit,
     onOpenRecurring: () -> Unit,
@@ -109,8 +109,8 @@ fun BudgetsScreen(
                 showBudgetDialog = false
                 editingBudget = null
             },
-            onSave = { id, catId, catName, limit, threshold ->
-                onSaveBudget(id, catId, catName, limit, threshold)
+            onSave = { id, catId, catName, limit, threshold, rollover ->
+                onSaveBudget(id, catId, catName, limit, threshold, rollover)
                 showBudgetDialog = false
                 editingBudget = null
             }
@@ -415,10 +415,10 @@ private fun BudgetProgressCard(
                 )
             }
             Row {
-                IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Edit, contentDescription = "Edit budget", modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
                     Icon(
                         Icons.Default.DeleteOutline,
                         contentDescription = "Delete budget",
@@ -454,10 +454,18 @@ private fun BudgetProgressCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "$pct% of ${CurrencyFormatter.format(status.budget.limitAmount, currency, hideValue = hideBalance)}",
+                text = "$pct% of ${CurrencyFormatter.format(status.effectiveLimit, currency, hideValue = hideBalance)}",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = barColor
+            )
+        }
+        if (status.budget.rolloverEnabled) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Rollover ON • Carried over: ${CurrencyFormatter.format(status.budget.carriedOverAmount, currency, hideValue = hideBalance)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = tokens.accentCyan
             )
         }
     }
@@ -470,14 +478,15 @@ private fun BudgetEditorDialog(
     expenseCategories: List<CategoryEntity>,
     currencySymbol: String,
     onDismiss: () -> Unit,
-    onSave: (id: Long, categoryId: Long?, categoryName: String, limit: Double, threshold: Int) -> Unit
+    onSave: (id: Long, categoryId: Long?, categoryName: String, limit: Double, threshold: Int, rolloverEnabled: Boolean) -> Unit
 ) {
     var selectedCategoryId by remember { mutableStateOf(existing?.categoryId) }
     var selectedCategoryName by remember { mutableStateOf(existing?.categoryName ?: "Overall Monthly") }
     var limitText by remember {
-        mutableStateOf(existing?.limitAmount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
+        mutableStateOf(existing?.limitAmount?.let { CurrencyFormatter.formatEditableAmount(it) } ?: "")
     }
     var threshold by remember { mutableFloatStateOf((existing?.alertThresholdPercent ?: 80).toFloat()) }
+    var rolloverEnabled by remember { mutableStateOf(existing?.rolloverEnabled ?: false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -534,6 +543,26 @@ private fun BudgetEditorDialog(
                         valueRange = 50f..100f
                     )
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Roll over unused budget", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            "Carry unspent funds from last month forward",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = rolloverEnabled,
+                        onCheckedChange = { rolloverEnabled = it },
+                        modifier = Modifier.testTag("budget_rollover_switch")
+                    )
+                }
             }
         },
         confirmButton = {
@@ -549,7 +578,8 @@ private fun BudgetEditorDialog(
                         selectedCategoryId,
                         selectedCategoryName,
                         valid.getOrThrow(),
-                        threshold.roundToInt()
+                        threshold.roundToInt(),
+                        rolloverEnabled
                     )
                 },
                 modifier = Modifier.testTag("save_budget_button")

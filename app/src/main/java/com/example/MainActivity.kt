@@ -22,6 +22,8 @@ class MainActivity : FragmentActivity() {
         PennyTrackViewModel.Factory(app.repository, app.preferencesManager)
     }
 
+    private var suppressNextStopLock: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
@@ -38,9 +40,19 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            PennyTrackTheme(themeMode = uiState.preferences.themeMode) {
+            LaunchedEffect(uiState.isLoading, uiState.isUnlocked) {
+                if (!uiState.isLoading && uiState.isUnlocked) {
+                    viewModel.triggerLocalReminderScan(this@MainActivity)
+                }
+            }
+
+            PennyTrackTheme(
+                themeMode = uiState.preferences.themeMode,
+                accentPalette = uiState.preferences.accentPalette
+            ) {
                 PennyTrackApp(
                     viewModel = viewModel,
+                    onSuppressNextAutoLock = { suppressNextStopLock = true },
                     onRequestBiometricUnlock = { allowDeviceCredentialFallback ->
                         SecurityHelper.showBiometricPrompt(
                             activity = this@MainActivity,
@@ -72,8 +84,18 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Clear any unconsumed suppression when returning to foreground
+        suppressNextStopLock = false
+    }
+
     override fun onStop() {
         super.onStop()
+        if (suppressNextStopLock) {
+            suppressNextStopLock = false
+            return
+        }
         if (!isChangingConfigurations) {
             viewModel.lockAppIfEnabled()
         }

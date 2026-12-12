@@ -1,6 +1,7 @@
 package com.example.domain
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
@@ -9,113 +10,35 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import com.example.data.local.BudgetEntity
 import com.example.data.local.CategoryEntity
+import com.example.data.local.DebtPaymentEntity
+import com.example.data.local.DebtRecordEntity
+import com.example.data.local.FinancialBookEntity
+import com.example.data.local.LoanEmiEntity
+import com.example.data.local.LoanPaymentEntity
+import com.example.data.local.NetWorthItemEntity
+import com.example.data.local.NetWorthSnapshotEntity
 import com.example.data.local.RecurringTransactionEntity
+import com.example.data.local.SavingsChallengeEntity
 import com.example.data.local.SavingsGoalEntity
+import com.example.data.local.SpendingChallengeEntity
+import com.example.data.local.SplitExpenseEntity
+import com.example.data.local.SplitParticipantEntity
+import com.example.data.local.SubcategoryEntity
+import com.example.data.local.SubscriptionEntity
 import com.example.data.local.TransactionEntity
+import com.example.data.local.TransactionTemplateEntity
 import com.example.data.local.WalletEntity
 import com.example.data.model.CurrencyOption
-import com.example.data.model.PaymentMethod
-import com.example.data.model.RecurringFrequency
 import com.example.data.model.TransactionType
-import com.example.data.model.WalletType
-import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import java.io.OutputStream
-
-@JsonClass(generateAdapter = true)
-data class PennyTrackBackupPayload(
-    val schemaVersion: Int = 1,
-    val exportedAtMillis: Long = System.currentTimeMillis(),
-    val appName: String = "PennyTrack",
-    val wallets: List<WalletBackupDto>,
-    val categories: List<CategoryBackupDto>,
-    val transactions: List<TransactionBackupDto>,
-    val budgets: List<BudgetBackupDto>,
-    val savingsGoals: List<SavingsGoalBackupDto> = emptyList(),
-    val recurringTransactions: List<RecurringBackupDto> = emptyList()
-)
-
-@JsonClass(generateAdapter = true)
-data class WalletBackupDto(
-    val id: Long,
-    val name: String,
-    val type: String,
-    val balance: Double,
-    val colorHex: Long,
-    val iconKey: String,
-    val isDefault: Boolean,
-    val createdAt: Long
-)
-
-@JsonClass(generateAdapter = true)
-data class CategoryBackupDto(
-    val id: Long,
-    val name: String,
-    val type: String,
-    val iconKey: String,
-    val colorHex: Long,
-    val isDefault: Boolean
-)
-
-@JsonClass(generateAdapter = true)
-data class TransactionBackupDto(
-    val id: Long,
-    val amount: Double,
-    val type: String,
-    val categoryId: Long,
-    val categoryName: String,
-    val walletId: Long,
-    val paymentMethod: String,
-    val description: String,
-    val notes: String,
-    val timestamp: Long,
-    val recurringId: Long?,
-    val createdAt: Long
-)
-
-@JsonClass(generateAdapter = true)
-data class BudgetBackupDto(
-    val id: Long,
-    val categoryId: Long?,
-    val categoryName: String,
-    val limitAmount: Double,
-    val month: Int,
-    val year: Int,
-    val alertThresholdPercent: Int
-)
-
-@JsonClass(generateAdapter = true)
-data class SavingsGoalBackupDto(
-    val id: Long,
-    val name: String,
-    val targetAmount: Double,
-    val currentAmount: Double,
-    val targetDateMillis: Long,
-    val iconKey: String,
-    val colorHex: Long,
-    val isCompleted: Boolean,
-    val createdAt: Long
-)
-
-@JsonClass(generateAdapter = true)
-data class RecurringBackupDto(
-    val id: Long,
-    val title: String,
-    val amount: Double,
-    val type: String,
-    val categoryId: Long,
-    val categoryName: String,
-    val walletId: Long,
-    val paymentMethod: String,
-    val frequency: String,
-    val nextDueDateMillis: Long,
-    val notes: String,
-    val isActive: Boolean,
-    val lastExecutedMillis: Long?
-)
+import java.util.Locale
 
 object ExportManager {
+
+    private const val MAX_BACKUP_BYTES = 10L * 1024L * 1024L // 10 MB
+    private const val MAX_PDF_PAGES = 50
 
     private val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
@@ -129,138 +52,93 @@ object ExportManager {
         transactions: List<TransactionEntity>,
         budgets: List<BudgetEntity>,
         goals: List<SavingsGoalEntity>,
-        recurring: List<RecurringTransactionEntity>
+        recurring: List<RecurringTransactionEntity>,
+        books: List<FinancialBookEntity> = emptyList(),
+        subcategories: List<SubcategoryEntity> = emptyList(),
+        templates: List<TransactionTemplateEntity> = emptyList(),
+        splitExpenses: List<SplitExpenseEntity> = emptyList(),
+        splitParticipants: List<SplitParticipantEntity> = emptyList(),
+        savingsChallenges: List<SavingsChallengeEntity> = emptyList(),
+        subscriptions: List<SubscriptionEntity> = emptyList(),
+        debtRecords: List<DebtRecordEntity> = emptyList(),
+        debtPayments: List<DebtPaymentEntity> = emptyList(),
+        loanEmis: List<LoanEmiEntity> = emptyList(),
+        loanPayments: List<LoanPaymentEntity> = emptyList(),
+        spendingChallenges: List<SpendingChallengeEntity> = emptyList(),
+        netWorthItems: List<NetWorthItemEntity> = emptyList(),
+        netWorthSnapshots: List<NetWorthSnapshotEntity> = emptyList()
     ): String {
         val payload = PennyTrackBackupPayload(
-            wallets = wallets.map {
-                WalletBackupDto(it.id, it.name, it.type.name, it.balance, it.colorHex, it.iconKey, it.isDefault, it.createdAt)
-            },
-            categories = categories.map {
-                CategoryBackupDto(it.id, it.name, it.type.name, it.iconKey, it.colorHex, it.isDefault)
-            },
+            schemaVersion = 2,
+            books = books.map { FinancialBookBackupDto(it.id, it.name, it.type.name, it.colorHex, it.iconKey, it.isDefault, it.createdAt) },
+            wallets = wallets.map { WalletBackupDto(it.id, it.name, it.type.name, CurrencyFormatter.roundAmount(it.balance), it.colorHex, it.iconKey, it.isDefault, it.createdAt, it.bookId) },
+            categories = categories.map { CategoryBackupDto(it.id, it.name, it.type.name, it.iconKey, it.colorHex, it.isDefault, it.bookId) },
+            subcategories = subcategories.map { SubcategoryBackupDto(it.id, it.bookId, it.categoryId, it.name) },
             transactions = transactions.map {
                 TransactionBackupDto(
-                    it.id, it.amount, it.type.name, it.categoryId, it.categoryName,
+                    it.id, CurrencyFormatter.roundAmount(it.amount), it.type.name, it.categoryId, it.categoryName,
                     it.walletId, it.paymentMethod.name, it.description, it.notes,
-                    it.timestamp, it.recurringId, it.createdAt
+                    it.timestamp, it.recurringId, it.createdAt, it.bookId,
+                    it.subcategoryName, it.tagsCsv, it.isFavorite, it.splitGroupId, it.splitPartLabel
+                )
+            },
+            templates = templates.map {
+                TemplateBackupDto(
+                    it.id, it.bookId, it.title, CurrencyFormatter.roundAmount(it.amount), it.type.name,
+                    it.categoryId, it.categoryName, it.subcategoryName, it.walletId, it.paymentMethod.name,
+                    it.notes, it.tagsCsv, it.isFavorite, it.usageCount, it.createdAt
                 )
             },
             budgets = budgets.map {
-                BudgetBackupDto(it.id, it.categoryId, it.categoryName, it.limitAmount, it.month, it.year, it.alertThresholdPercent)
+                BudgetBackupDto(
+                    it.id, it.categoryId, it.categoryName, CurrencyFormatter.roundAmount(it.limitAmount),
+                    it.month, it.year, it.alertThresholdPercent, it.bookId, it.rolloverEnabled, CurrencyFormatter.roundAmount(it.carriedOverAmount)
+                )
             },
             savingsGoals = goals.map {
-                SavingsGoalBackupDto(it.id, it.name, it.targetAmount, it.currentAmount, it.targetDateMillis, it.iconKey, it.colorHex, it.isCompleted, it.createdAt)
+                SavingsGoalBackupDto(it.id, it.name, CurrencyFormatter.roundAmount(it.targetAmount), CurrencyFormatter.roundAmount(it.currentAmount), it.targetDateMillis, it.iconKey, it.colorHex, it.isCompleted, it.createdAt, it.bookId)
             },
             recurringTransactions = recurring.map {
                 RecurringBackupDto(
-                    it.id, it.title, it.amount, it.type.name, it.categoryId, it.categoryName,
+                    it.id, it.title, CurrencyFormatter.roundAmount(it.amount), it.type.name, it.categoryId, it.categoryName,
                     it.walletId, it.paymentMethod.name, it.frequency.name, it.nextDueDateMillis,
-                    it.notes, it.isActive, it.lastExecutedMillis
+                    it.notes, it.isActive, it.lastExecutedMillis, it.bookId
                 )
-            }
+            },
+            splitExpenses = splitExpenses.map { SplitExpenseBackupDto(it.id, it.bookId, it.title, it.totalAmount, it.paidBy, it.categoryName, it.dateMillis, it.isEqualSplit, it.notes, it.isSettled, it.createdAt) },
+            splitParticipants = splitParticipants.map { SplitParticipantBackupDto(it.id, it.splitExpenseId, it.personName, it.shareAmount, it.sharePercent, it.paidAmount, it.isSettled, it.settledAtMillis) },
+            savingsChallenges = savingsChallenges.map { SavingsChallengeBackupDto(it.id, it.bookId, it.title, it.durationType.name, it.targetAmount, it.stepAmount, it.totalSteps, it.completedSteps, it.currentAmount, it.startDateMillis, it.endDateMillis, it.isCompleted, it.completedAtMillis) },
+            subscriptions = subscriptions.map { SubscriptionBackupDto(it.id, it.bookId, it.name, it.amount, it.billingCycle.name, it.nextRenewalMillis, it.walletId, it.paymentMethod.name, it.categoryName, it.reminderDaysBefore, it.status.name, it.notes, it.cancelledAtMillis, it.createdAt) },
+            debtRecords = debtRecords.map { DebtRecordBackupDto(it.id, it.bookId, it.personName, it.direction.name, it.totalAmount, it.remainingAmount, it.dueDateMillis, it.notes, it.isSettled, it.createdAt) },
+            debtPayments = debtPayments.map { DebtPaymentBackupDto(it.id, it.debtId, it.amount, it.paidAtMillis, it.note) },
+            loanEmis = loanEmis.map { LoanEmiBackupDto(it.id, it.bookId, it.name, it.lenderName, it.principalAmount, it.annualInterestRate, it.emiAmount, it.totalInstallments, it.remainingInstallments, it.nextDueDateMillis, it.walletId, it.notes, it.isCompleted, it.createdAt) },
+            loanPayments = loanPayments.map { LoanPaymentBackupDto(it.id, it.loanId, it.amountPaid, it.principalComponent, it.interestComponent, it.paidAtMillis, it.note) },
+            spendingChallenges = spendingChallenges.map { SpendingChallengeBackupDto(it.id, it.bookId, it.title, it.type.name, it.targetAmount, it.targetDays, it.startDateMillis, it.endDateMillis, it.isActive, it.isCompleted, it.bestStreakDays, it.achievedAtMillis) },
+            netWorthItems = netWorthItems.map { NetWorthItemBackupDto(it.id, it.bookId, it.name, it.category.name, it.amount, it.notes, it.updatedAtMillis) },
+            netWorthSnapshots = netWorthSnapshots.map { NetWorthSnapshotBackupDto(it.id, it.bookId, it.month, it.year, it.totalAssets, it.totalLiabilities, it.netWorth, it.recordedAtMillis) }
         )
         return backupAdapter.toJson(payload)
     }
 
     fun parseBackup(json: String): Result<PennyTrackBackupPayload> = runCatching {
+        require(json.length <= MAX_BACKUP_BYTES) { "Backup file is too large to import safely" }
         val parsed = backupAdapter.fromJson(json)
             ?: throw IllegalArgumentException("Invalid PennyTrack backup file")
         require(parsed.schemaVersion >= 1) { "Unsupported backup schema version" }
+        require(
+            parsed.wallets.all { it.balance.isFinite() } &&
+                parsed.transactions.all { it.amount.isFinite() && it.amount > 0.0 } &&
+                parsed.budgets.all { it.limitAmount.isFinite() && it.limitAmount > 0.0 } &&
+                parsed.savingsGoals.all {
+                    it.targetAmount.isFinite() && it.targetAmount > 0.0 &&
+                        it.currentAmount.isFinite() && it.currentAmount >= 0.0
+                } &&
+                parsed.recurringTransactions.all { it.amount.isFinite() && it.amount > 0.0 }
+        ) { "Backup contains invalid or corrupted numeric amounts" }
         parsed
     }
 
-    fun PennyTrackBackupPayload.toEntities(): RestoredBundle {
-        return RestoredBundle(
-            wallets = wallets.map {
-                WalletEntity(
-                    id = it.id,
-                    name = it.name,
-                    type = runCatching { WalletType.valueOf(it.type) }.getOrDefault(WalletType.CUSTOM),
-                    balance = it.balance,
-                    colorHex = it.colorHex,
-                    iconKey = it.iconKey,
-                    isDefault = it.isDefault,
-                    createdAt = it.createdAt
-                )
-            },
-            categories = categories.map {
-                CategoryEntity(
-                    id = it.id,
-                    name = it.name,
-                    type = runCatching { TransactionType.valueOf(it.type) }.getOrDefault(TransactionType.EXPENSE),
-                    iconKey = it.iconKey,
-                    colorHex = it.colorHex,
-                    isDefault = it.isDefault
-                )
-            },
-            transactions = transactions.map {
-                TransactionEntity(
-                    id = it.id,
-                    amount = it.amount,
-                    type = runCatching { TransactionType.valueOf(it.type) }.getOrDefault(TransactionType.EXPENSE),
-                    categoryId = it.categoryId,
-                    categoryName = it.categoryName,
-                    walletId = it.walletId,
-                    paymentMethod = runCatching { PaymentMethod.valueOf(it.paymentMethod) }.getOrDefault(PaymentMethod.UPI),
-                    description = it.description,
-                    notes = it.notes,
-                    timestamp = it.timestamp,
-                    recurringId = it.recurringId,
-                    createdAt = it.createdAt
-                )
-            },
-            budgets = budgets.map {
-                BudgetEntity(
-                    id = it.id,
-                    categoryId = it.categoryId,
-                    categoryName = it.categoryName,
-                    limitAmount = it.limitAmount,
-                    month = it.month,
-                    year = it.year,
-                    alertThresholdPercent = it.alertThresholdPercent
-                )
-            },
-            goals = savingsGoals.map {
-                SavingsGoalEntity(
-                    id = it.id,
-                    name = it.name,
-                    targetAmount = it.targetAmount,
-                    currentAmount = it.currentAmount,
-                    targetDateMillis = it.targetDateMillis,
-                    iconKey = it.iconKey,
-                    colorHex = it.colorHex,
-                    isCompleted = it.isCompleted,
-                    createdAt = it.createdAt
-                )
-            },
-            recurring = recurringTransactions.map {
-                RecurringTransactionEntity(
-                    id = it.id,
-                    title = it.title,
-                    amount = it.amount,
-                    type = runCatching { TransactionType.valueOf(it.type) }.getOrDefault(TransactionType.EXPENSE),
-                    categoryId = it.categoryId,
-                    categoryName = it.categoryName,
-                    walletId = it.walletId,
-                    paymentMethod = runCatching { PaymentMethod.valueOf(it.paymentMethod) }.getOrDefault(PaymentMethod.UPI),
-                    frequency = runCatching { RecurringFrequency.valueOf(it.frequency) }.getOrDefault(RecurringFrequency.MONTHLY),
-                    nextDueDateMillis = it.nextDueDateMillis,
-                    notes = it.notes,
-                    isActive = it.isActive,
-                    lastExecutedMillis = it.lastExecutedMillis
-                )
-            }
-        )
-    }
-
-    data class RestoredBundle(
-        val wallets: List<WalletEntity>,
-        val categories: List<CategoryEntity>,
-        val transactions: List<TransactionEntity>,
-        val budgets: List<BudgetEntity>,
-        val goals: List<SavingsGoalEntity>,
-        val recurring: List<RecurringTransactionEntity>
-    )
+    fun PennyTrackBackupPayload.toEntities(): RestoredBundle = mapToRestoredBundle()
 
     fun generateCsvReport(
         transactions: List<TransactionEntity>,
@@ -273,7 +151,7 @@ object ExportManager {
         sb.appendLine("# $reportTitle")
         sb.appendLine("# Generated: ${CurrencyFormatter.formatDate(System.currentTimeMillis(), "dd MMM yyyy HH:mm")}")
         sb.appendLine("# Currency: ${currency.code}")
-        sb.appendLine("Date,Type,Category,Description,Amount (${currency.code}),Wallet,Payment Method,Notes")
+        sb.appendLine("Date,Type,Category,Subcategory,Description,Amount (${currency.code}),Wallet,Payment Method,Tags,Notes")
         for (tx in transactions) {
             val date = CurrencyFormatter.formatDate(tx.timestamp, "yyyy-MM-dd")
             val walletName = walletNames[tx.walletId] ?: "Wallet"
@@ -282,10 +160,12 @@ object ExportManager {
                     csvEscape(date),
                     csvEscape(tx.type.label),
                     csvEscape(tx.categoryName),
+                    csvEscape(tx.subcategoryName),
                     csvEscape(tx.description),
-                    String.format(java.util.Locale.US, "%.2f", tx.amount),
+                    String.format(Locale.US, "%.2f", CurrencyFormatter.roundAmount(tx.amount)),
                     csvEscape(walletName),
                     csvEscape(tx.paymentMethod.label),
+                    csvEscape(tx.tagsCsv),
                     csvEscape(tx.notes)
                 ).joinToString(",")
             )
@@ -298,6 +178,18 @@ object ExportManager {
         return if (needsQuotes) "\"${value.replace("\"", "\"\"")}\"" else value
     }
 
+    private fun ellipsizeToWidth(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        val ellipsis = "…"
+        var low = 0
+        var high = text.length
+        while (low < high) {
+            val mid = (low + high + 1) / 2
+            if (paint.measureText(text.substring(0, mid) + ellipsis) <= maxWidth) low = mid else high = mid - 1
+        }
+        return if (low <= 0) ellipsis else text.substring(0, low) + ellipsis
+    }
+
     fun writePdfReport(
         outputStream: OutputStream,
         report: AnalyticsReport,
@@ -305,169 +197,167 @@ object ExportManager {
         currency: CurrencyOption
     ) {
         val document = PdfDocument()
-        val pageWidth = 595
-        val pageHeight = 842
-        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
-        var page = document.startPage(pageInfo)
-        var canvas = page.canvas
+        try {
+            val pageWidth = 595
+            val pageHeight = 842
+            var pageNum = 1
+            var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+            var canvas = page.canvas
 
-        val headerBg = Paint().apply { color = Color.parseColor("#0A1128") }
-        val titlePaint = Paint().apply {
-            color = Color.WHITE
-            textSize = 22f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val subtitlePaint = Paint().apply {
-            color = Color.parseColor("#94A3B8")
-            textSize = 11f
-            isAntiAlias = true
-        }
-        val sectionPaint = Paint().apply {
-            color = Color.parseColor("#0A1128")
-            textSize = 14f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val bodyPaint = Paint().apply {
-            color = Color.parseColor("#1E293B")
-            textSize = 10.5f
-            isAntiAlias = true
-        }
-        val mutedPaint = Paint().apply {
-            color = Color.parseColor("#64748B")
-            textSize = 9.5f
-            isAntiAlias = true
-        }
-        val incomePaint = Paint().apply {
-            color = Color.parseColor("#048A65")
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val expensePaint = Paint().apply {
-            color = Color.parseColor("#E11D48")
-            textSize = 12f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            isAntiAlias = true
-        }
-        val cardBg = Paint().apply { color = Color.parseColor("#F4F7FC") }
-        val barAccent = Paint().apply { color = Color.parseColor("#05B384") }
-        val dividerPaint = Paint().apply {
-            color = Color.parseColor("#D9E2F2")
-            strokeWidth = 1f
-        }
-
-        // Top Navy Banner
-        canvas.drawRect(0f, 0f, pageWidth.toFloat(), 96f, headerBg)
-        canvas.drawText("PennyTrack Financial Report", 36f, 44f, titlePaint)
-        canvas.drawText(
-            "${report.period.label} Summary  •  Generated ${CurrencyFormatter.formatDate(System.currentTimeMillis(), "dd MMM yyyy")}  •  Currency: ${currency.code}",
-            36f, 68f, subtitlePaint
-        )
-
-        var y = 122f
-
-        // Summary KPI Cards
-        val cardW = (pageWidth - 72f - 24f) / 3f
-        val kpis = listOf(
-            Triple("Total Income", CurrencyFormatter.format(report.totalIncome, currency), incomePaint),
-            Triple("Total Expenses", CurrencyFormatter.format(report.totalExpense, currency), expensePaint),
-            Triple("Savings (${report.savingsPercentage.toInt()}%)", CurrencyFormatter.format(report.netSavings, currency), sectionPaint)
-        )
-        kpis.forEachIndexed { idx, (label, value, valPaint) ->
-            val left = 36f + idx * (cardW + 12f)
-            canvas.drawRoundRect(RectF(left, y, left + cardW, y + 58f), 10f, 10f, cardBg)
-            canvas.drawText(label, left + 12f, y + 22f, mutedPaint)
-            canvas.drawText(value, left + 12f, y + 44f, valPaint)
-        }
-        y += 82f
-
-        canvas.drawText(
-            "Average Daily Expense: ${CurrencyFormatter.format(report.averageDailyExpense, currency)}    |    Total Transactions: ${report.filteredTransactions.size}",
-            36f, y, bodyPaint
-        )
-        y += 28f
-
-        // Category Breakdown
-        canvas.drawText("Category-Wise Spending", 36f, y, sectionPaint)
-        y += 18f
-        if (report.categoryBreakdown.isEmpty()) {
-            canvas.drawText("No expenses recorded in this period.", 36f, y, mutedPaint)
-            y += 22f
-        } else {
-            report.categoryBreakdown.take(8).forEach { slice ->
-                canvas.drawText(slice.categoryName, 36f, y + 10f, bodyPaint)
-                val barStart = 155f
-                val maxBarW = 240f
-                val barW = (slice.percentage / 100f).coerceIn(0.03f, 1f) * maxBarW
-                canvas.drawRoundRect(RectF(barStart, y + 1f, barStart + maxBarW, y + 11f), 4f, 4f, cardBg)
-                canvas.drawRoundRect(RectF(barStart, y + 1f, barStart + barW, y + 11f), 4f, 4f, barAccent)
-                canvas.drawText(
-                    "${CurrencyFormatter.format(slice.amount, currency)} (${slice.percentage.toInt()}%)",
-                    410f, y + 10f, bodyPaint
-                )
-                y += 20f
+            val headerBg = Paint().apply { color = Color.parseColor("#0A1128") }
+            val titlePaint = Paint().apply {
+                color = Color.WHITE; textSize = 22f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
             }
-        }
-
-        y += 18f
-        canvas.drawLine(36f, y, pageWidth - 36f, y, dividerPaint)
-        y += 22f
-
-        // Transaction Ledger
-        val walletNames = wallets.associate { it.id to it.name }
-        canvas.drawText("Transactions (${report.filteredTransactions.size})", 36f, y, sectionPaint)
-        y += 18f
-        canvas.drawText("Date", 36f, y, mutedPaint)
-        canvas.drawText("Description", 110f, y, mutedPaint)
-        canvas.drawText("Category", 285f, y, mutedPaint)
-        canvas.drawText("Wallet", 375f, y, mutedPaint)
-        canvas.drawText("Amount", 470f, y, mutedPaint)
-        y += 8f
-        canvas.drawLine(36f, y, pageWidth - 36f, y, dividerPaint)
-        y += 16f
-
-        var pageNum = 1
-        for (tx in report.filteredTransactions.take(120)) {
-            if (y > pageHeight - 48f) {
-                document.finishPage(page)
-                pageNum++
-                val nextInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create()
-                page = document.startPage(nextInfo)
-                canvas = page.canvas
-                y = 48f
+            val subtitlePaint = Paint().apply { color = Color.parseColor("#94A3B8"); textSize = 11f; isAntiAlias = true }
+            val sectionPaint = Paint().apply {
+                color = Color.parseColor("#0A1128"); textSize = 14f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
             }
-            val date = CurrencyFormatter.formatDate(tx.timestamp, "dd MMM yy")
-            val desc = tx.description.take(26)
-            val cat = tx.categoryName.take(14)
-            val wal = (walletNames[tx.walletId] ?: "-").take(14)
-            val amtText = CurrencyFormatter.format(
-                if (tx.type == TransactionType.EXPENSE) -tx.amount else tx.amount,
-                currency,
-                showSign = true
-            )
-            canvas.drawText(date, 36f, y, bodyPaint)
-            canvas.drawText(desc, 110f, y, bodyPaint)
-            canvas.drawText(cat, 285f, y, mutedPaint)
-            canvas.drawText(wal, 375f, y, mutedPaint)
+            val bodyPaint = Paint().apply { color = Color.parseColor("#1E293B"); textSize = 10.5f; isAntiAlias = true }
+            val mutedPaint = Paint().apply { color = Color.parseColor("#64748B"); textSize = 9.5f; isAntiAlias = true }
+            val kpiIncomePaint = Paint().apply {
+                color = Color.parseColor("#048A65"); textSize = 12f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
+            }
+            val kpiExpensePaint = Paint().apply {
+                color = Color.parseColor("#E11D48"); textSize = 12f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
+            }
+            val ledgerIncomePaint = Paint().apply {
+                color = Color.parseColor("#048A65"); textSize = 10f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
+            }
+            val ledgerExpensePaint = Paint().apply {
+                color = Color.parseColor("#E11D48"); textSize = 10f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); isAntiAlias = true
+            }
+            val cardBg = Paint().apply { color = Color.parseColor("#F4F7FC") }
+            val barAccent = Paint().apply { color = Color.parseColor("#05B384") }
+            val dividerPaint = Paint().apply { color = Color.parseColor("#D9E2F2"); strokeWidth = 1f }
+
+            fun drawLedgerColumnHeader(c: Canvas, startY: Float): Float {
+                c.drawText("Date", 36f, startY, mutedPaint)
+                c.drawText("Description", 104f, startY, mutedPaint)
+                c.drawText("Category", 280f, startY, mutedPaint)
+                c.drawText("Wallet", 368f, startY, mutedPaint)
+                c.drawText("Amount", 464f, startY, mutedPaint)
+                val lineY = startY + 8f
+                c.drawLine(36f, lineY, pageWidth - 36f, lineY, dividerPaint)
+                return lineY + 16f
+            }
+
+            fun drawFooter(c: Canvas, pNum: Int) {
+                c.drawText("PennyTrack  •  Page $pNum", 36f, pageHeight - 20f, mutedPaint)
+            }
+
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 96f, headerBg)
+            canvas.drawText("PennyTrack Financial Report", 36f, 44f, titlePaint)
             canvas.drawText(
-                amtText,
-                470f,
-                y,
-                if (tx.type == TransactionType.INCOME) incomePaint.apply { textSize = 10f } else expensePaint.apply { textSize = 10f }
+                "${report.period.label} Summary  •  Generated ${CurrencyFormatter.formatDate(System.currentTimeMillis(), "dd MMM yyyy")}  •  Currency: ${currency.code}",
+                36f, 68f, subtitlePaint
             )
-            y += 18f
-        }
 
-        document.finishPage(page)
-        document.writeTo(outputStream)
-        document.close()
+            var y = 122f
+            val cardW = (pageWidth - 72f - 24f) / 3f
+            val kpis = listOf(
+                Triple("Total Income", CurrencyFormatter.format(report.totalIncome, currency), kpiIncomePaint),
+                Triple("Total Expenses", CurrencyFormatter.format(report.totalExpense, currency), kpiExpensePaint),
+                Triple("Savings (${report.savingsPercentage.toInt()}%)", CurrencyFormatter.format(report.netSavings, currency), sectionPaint)
+            )
+            kpis.forEachIndexed { idx, (label, value, valPaint) ->
+                val left = 36f + idx * (cardW + 12f)
+                canvas.drawRoundRect(RectF(left, y, left + cardW, y + 58f), 10f, 10f, cardBg)
+                canvas.drawText(ellipsizeToWidth(label, mutedPaint, cardW - 24f), left + 12f, y + 22f, mutedPaint)
+                canvas.drawText(ellipsizeToWidth(value, valPaint, cardW - 24f), left + 12f, y + 44f, valPaint)
+            }
+            y += 82f
+
+            canvas.drawText(
+                "Average Daily Expense: ${CurrencyFormatter.format(report.averageDailyExpense, currency)}    |    Total Transactions: ${report.filteredTransactions.size}",
+                36f, y, bodyPaint
+            )
+            y += 28f
+
+            canvas.drawText("Category-Wise Spending", 36f, y, sectionPaint)
+            y += 18f
+            if (report.categoryBreakdown.isEmpty()) {
+                canvas.drawText("No expenses recorded in this period.", 36f, y, mutedPaint)
+                y += 22f
+            } else {
+                report.categoryBreakdown.take(8).forEach { slice ->
+                    canvas.drawText(ellipsizeToWidth(slice.categoryName, bodyPaint, 112f), 36f, y + 10f, bodyPaint)
+                    val barStart = 155f
+                    val maxBarW = 240f
+                    val barW = (slice.percentage / 100f).coerceIn(0.03f, 1f) * maxBarW
+                    canvas.drawRoundRect(RectF(barStart, y + 1f, barStart + maxBarW, y + 11f), 4f, 4f, cardBg)
+                    canvas.drawRoundRect(RectF(barStart, y + 1f, barStart + barW, y + 11f), 4f, 4f, barAccent)
+                    canvas.drawText(
+                        ellipsizeToWidth("${CurrencyFormatter.format(slice.amount, currency)} (${slice.percentage.toInt()}%)", bodyPaint, 148f),
+                        410f, y + 10f, bodyPaint
+                    )
+                    y += 20f
+                }
+            }
+
+            y += 18f
+            canvas.drawLine(36f, y, pageWidth - 36f, y, dividerPaint)
+            y += 22f
+
+            val walletNames = wallets.associate { it.id to it.name }
+            canvas.drawText("Transactions (${report.filteredTransactions.size})", 36f, y, sectionPaint)
+            y += 18f
+            y = drawLedgerColumnHeader(canvas, y)
+
+            var renderedCount = 0
+            for (tx in report.filteredTransactions) {
+                if (y > pageHeight - 48f) {
+                    drawFooter(canvas, pageNum)
+                    document.finishPage(page)
+                    if (pageNum >= MAX_PDF_PAGES) {
+                        pageNum++
+                        page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                        canvas = page.canvas
+                        canvas.drawText(
+                            "Report truncated after $renderedCount rows ($MAX_PDF_PAGES pages limit). Export CSV for full unfiltered ledger.",
+                            36f, 60f, mutedPaint
+                        )
+                        break
+                    }
+                    pageNum++
+                    page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNum).create())
+                    canvas = page.canvas
+                    canvas.drawText("Transactions (cont.)", 36f, 38f, sectionPaint)
+                    y = drawLedgerColumnHeader(canvas, 56f)
+                }
+                val date = CurrencyFormatter.formatDate(tx.timestamp, "dd MMM yy")
+                val desc = ellipsizeToWidth(tx.description, bodyPaint, 168f)
+                val cat = ellipsizeToWidth(tx.categoryName, mutedPaint, 80f)
+                val wal = ellipsizeToWidth(walletNames[tx.walletId] ?: "-", mutedPaint, 88f)
+                val amtText = ellipsizeToWidth(
+                    CurrencyFormatter.format(if (tx.type == TransactionType.EXPENSE) -tx.amount else tx.amount, currency, showSign = true),
+                    ledgerIncomePaint, 94f
+                )
+                canvas.drawText(date, 36f, y, bodyPaint)
+                canvas.drawText(desc, 104f, y, bodyPaint)
+                canvas.drawText(cat, 280f, y, mutedPaint)
+                canvas.drawText(wal, 368f, y, mutedPaint)
+                canvas.drawText(amtText, 464f, y, if (tx.type == TransactionType.INCOME) ledgerIncomePaint else ledgerExpensePaint)
+                y += 18f
+                renderedCount++
+            }
+
+            drawFooter(canvas, pageNum)
+            document.finishPage(page)
+            document.writeTo(outputStream)
+        } finally {
+            runCatching { document.close() }
+        }
     }
 
     fun readTextFromUri(context: Context, uri: Uri): Result<String> = runCatching {
-        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            ?: throw IllegalStateException("Unable to read selected file")
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+            if (afd.length > MAX_BACKUP_BYTES) throw IllegalArgumentException("Selected file exceeds 10 MB backup limit")
+        }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            val bytes = stream.readBytes()
+            if (bytes.size > MAX_BACKUP_BYTES) throw IllegalArgumentException("Selected file exceeds 10 MB backup limit")
+            bytes.toString(Charsets.UTF_8)
+        } ?: throw IllegalStateException("Unable to read selected file")
     }
 
     fun writeTextToUri(context: Context, uri: Uri, content: String): Result<Unit> = runCatching {

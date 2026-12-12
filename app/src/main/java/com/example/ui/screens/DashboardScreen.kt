@@ -20,13 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.EventRepeat
-import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Science
@@ -41,7 +42,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,16 +59,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.TransactionEntity
+import com.example.data.model.DashboardWidgetId
 import com.example.data.model.ReportPeriod
-import com.example.data.model.TransactionType
 import com.example.domain.AnalyticsCalculator
 import com.example.domain.CurrencyFormatter
 import com.example.domain.InsightSeverity
+import com.example.ui.components.BookSwitcherDialog
+import com.example.ui.components.CustomizeDashboardWidgetsDialog
+import com.example.ui.components.DashboardBudgetProgressPreviewCard
+import com.example.ui.components.DashboardSavingsGoalsPreviewCard
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ExpenseDonutChart
+import com.example.ui.components.FinanceHubGridCard
 import com.example.ui.components.FintechCard
+import com.example.ui.components.QuickSmartActionsStrip
+import com.example.ui.components.SafeToSpendCard
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.SpendingCalendarPreviewCard
 import com.example.ui.components.TransactionRowItem
+import com.example.ui.components.UpcomingBillsAndRenewalsCard
 import com.example.ui.components.VicoSpendingTrendChart
 import com.example.ui.theme.PennyTrackThemeTokens
 import com.example.ui.viewmodel.PennyTrackUiState
@@ -82,6 +95,20 @@ fun DashboardScreen(
     onOpenRecurring: () -> Unit,
     onOpenBudgets: () -> Unit,
     onOpenAnalytics: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenScanner: () -> Unit,
+    onOpenVoiceEntry: () -> Unit,
+    onOpenCalculator: () -> Unit,
+    onOpenTemplates: () -> Unit,
+    onOpenSplits: () -> Unit,
+    onOpenChallenges: () -> Unit,
+    onOpenSubscriptions: () -> Unit,
+    onOpenDebtsLoans: () -> Unit,
+    onOpenNetWorth: () -> Unit,
+    onOpenReports: () -> Unit,
+    onOpenBooksCategories: () -> Unit,
+    onSwitchBook: (Long) -> Unit,
+    onSaveDashboardWidgets: (List<DashboardWidgetId>, Set<DashboardWidgetId>) -> Unit,
     onEnableDemoMode: () -> Unit,
     onExitDemoMode: () -> Unit,
     modifier: Modifier = Modifier
@@ -90,10 +117,36 @@ fun DashboardScreen(
     val currency = state.preferences.currency
     val hideBalance = state.preferences.hideBalance
 
+    var showBookDialog by remember { mutableStateOf(false) }
+    var showCustomizeDialog by remember { mutableStateOf(false) }
+
     val walletNameMap = remember(state.wallets) { state.wallets.associate { it.id to it.name } }
     val categoryColorMap = remember(state.categories) { state.categories.associate { it.id to it.colorHex } }
     val monthlyBreakdownReport = remember(state.transactions, state.categories) {
         AnalyticsCalculator.calculateReport(state.transactions, state.categories, ReportPeriod.MONTHLY)
+    }
+    val activeWidgets = remember(state.preferences.widgetOrderCsv, state.preferences.visibleWidgetsCsv) {
+        val visible = state.preferences.visibleWidgets
+        state.preferences.orderedWidgets.filter { it in visible }
+    }
+
+    if (showBookDialog) {
+        BookSwitcherDialog(
+            books = state.books,
+            activeBookId = state.preferences.activeBookId,
+            onSelectBook = onSwitchBook,
+            onManageBooks = onOpenBooksCategories,
+            onDismiss = { showBookDialog = false }
+        )
+    }
+
+    if (showCustomizeDialog) {
+        CustomizeDashboardWidgetsDialog(
+            currentOrder = state.preferences.orderedWidgets,
+            currentVisible = state.preferences.visibleWidgets,
+            onSave = onSaveDashboardWidgets,
+            onDismiss = { showCustomizeDialog = false }
+        )
     }
 
     LazyColumn(
@@ -101,61 +154,77 @@ fun DashboardScreen(
             .fillMaxSize()
             .testTag("dashboard_screen"),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Header Row
-        item {
+        // Header Row with Book Switcher, Customize, Wallets
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "PennyTrack",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
-                    Text(
-                        text = "Personal Money Manager • ${currency.code}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, tokens.cardBorder.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(onClick = onOpenWallets)
-                        .testTag("dashboard_wallets_pill")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showBookDialog = true }
+                            .testTag("dashboard_book_switcher")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalanceWallet,
-                            contentDescription = "Wallets",
-                            tint = tokens.accentCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "${state.wallets.size} Wallets",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${state.activeBook?.name ?: "Personal"} • ${currency.code}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = tokens.accentCyan,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Switch book", tint = tokens.accentCyan, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = { showCustomizeDialog = true },
+                        modifier = Modifier.size(48.dp).testTag("dashboard_customize_button")
+                    ) {
+                        Icon(Icons.Default.DashboardCustomize, contentDescription = "Customize dashboard widgets")
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, tokens.cardBorder.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenWallets)
+                            .testTag("dashboard_wallets_pill")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.AccountBalanceWallet, contentDescription = "Wallets", tint = tokens.accentCyan, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("${state.wallets.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
         }
 
-        // Optional Demo Mode Banner
+        // Demo Mode Banner
         if (state.preferences.demoModeActive) {
-            item {
+            item(key = "demo_banner") {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = tokens.accentCyanContainer,
@@ -163,43 +232,25 @@ fun DashboardScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Science,
-                            contentDescription = "Demo mode",
-                            tint = tokens.accentCyan,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Default.Science, contentDescription = "Demo mode", tint = tokens.accentCyan, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Demo Mode — Sample data active",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = onExitDemoMode) {
-                            Text("Reset", color = tokens.accentCyan, fontWeight = FontWeight.Bold)
-                        }
+                        Text("Demo Mode — Sample data active", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onExitDemoMode) { Text("Reset", color = tokens.accentCyan, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
 
         // Hero Balance Card
-        item {
+        item(key = "hero") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(26.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(tokens.heroStart, tokens.heroMid, tokens.heroEnd)
-                        )
-                    )
+                    .background(Brush.linearGradient(colors = listOf(tokens.heroStart, tokens.heroMid, tokens.heroEnd)))
                     .drawBehind {
                         drawCircle(
                             brush = Brush.radialGradient(
@@ -209,15 +260,6 @@ fun DashboardScreen(
                             ),
                             radius = size.width * 0.52f,
                             center = Offset(size.width * 0.88f, size.height * 0.15f)
-                        )
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(Color(0x2A22D3EE), Color.Transparent),
-                                center = Offset(size.width * 0.12f, size.height * 0.92f),
-                                radius = size.width * 0.45f
-                            ),
-                            radius = size.width * 0.45f,
-                            center = Offset(size.width * 0.12f, size.height * 0.92f)
                         )
                     }
                     .padding(20.dp)
@@ -229,18 +271,10 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column {
-                            Text(
-                                text = "Total Available Balance",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFFB4C5E4)
-                            )
+                            Text("Total Available Balance", style = MaterialTheme.typography.labelLarge, color = Color(0xFFB4C5E4))
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = CurrencyFormatter.format(
-                                    amount = state.totalAvailableBalance,
-                                    currency = currency,
-                                    hideValue = hideBalance
-                                ),
+                                text = CurrencyFormatter.format(state.totalAvailableBalance, currency, hideValue = hideBalance),
                                 style = MaterialTheme.typography.displayMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -263,11 +297,7 @@ fun DashboardScreen(
                         }
                     }
 
-                    // Monthly Summary Row inside Hero Card
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeroMetricTile(
                             label = "Income",
                             value = CurrencyFormatter.formatCompact(state.currentMonthIncome, currency, hideBalance),
@@ -285,9 +315,7 @@ fun DashboardScreen(
                         val remaining = state.remainingMonthlyBudget
                         HeroMetricTile(
                             label = "Budget Left",
-                            value = if (remaining != null) {
-                                CurrencyFormatter.formatCompact(remaining, currency, hideBalance)
-                            } else "Set Budget",
+                            value = if (remaining != null) CurrencyFormatter.formatCompact(remaining, currency, hideBalance) else "Set Budget",
                             icon = Icons.Default.Savings,
                             accent = if (remaining != null && remaining < 0) Color(0xFFFB7185) else Color(0xFF22D3EE),
                             onClick = onOpenBudgets,
@@ -298,102 +326,52 @@ fun DashboardScreen(
             }
         }
 
-        // Quick Add Expense & Add Income Buttons
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        // Primary Add Expense / Income Buttons
+        item(key = "primary_actions") {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(
                     onClick = onQuickAddExpense,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.expenseContainer,
-                        contentColor = tokens.expense
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.expenseContainer, contentColor = tokens.expense),
                     border = BorderStroke(1.dp, tokens.expense.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("quick_add_expense_button")
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("quick_add_expense_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Add Expense", fontWeight = FontWeight.Bold)
                 }
 
                 Button(
                     onClick = onQuickAddIncome,
                     shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.incomeContainer,
-                        contentColor = tokens.income
-                    ),
+                    colors = ButtonDefaults.buttonColors(containerColor = tokens.incomeContainer, contentColor = tokens.income),
                     border = BorderStroke(1.dp, tokens.income.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .testTag("quick_add_income_button")
+                    modifier = Modifier.weight(1f).height(52.dp).testTag("quick_add_income_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text("Add Income", fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        // Quick Module Shortcuts: Wallets, Savings Goals, Recurring
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                QuickModuleCard(
-                    title = "Wallets",
-                    subtitle = "${state.wallets.size} accounts",
-                    icon = Icons.Default.AccountBalanceWallet,
-                    accent = tokens.accentCyan,
-                    onClick = onOpenWallets,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shortcut_wallets")
-                )
-                val activeGoals = state.savingsGoals.count { !it.isCompleted }
-                QuickModuleCard(
-                    title = "Goals",
-                    subtitle = "$activeGoals active",
-                    icon = Icons.Default.Savings,
-                    accent = tokens.income,
-                    onClick = onOpenGoals,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shortcut_goals")
-                )
-                val activeRecurring = state.recurringTransactions.count { it.isActive }
-                QuickModuleCard(
-                    title = "Recurring",
-                    subtitle = "$activeRecurring active",
-                    icon = Icons.Default.EventRepeat,
-                    accent = tokens.warning,
-                    onClick = onOpenRecurring,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("shortcut_recurring")
-                )
-            }
+        // Finance Hub Shortcuts Grid
+        item(key = "finance_hub") {
+            FinanceHubGridCard(
+                onOpenCalendar = onOpenCalendar,
+                onOpenSplits = onOpenSplits,
+                onOpenChallenges = onOpenChallenges,
+                onOpenSubscriptions = onOpenSubscriptions,
+                onOpenDebtsLoans = onOpenDebtsLoans,
+                onOpenNetWorth = onOpenNetWorth,
+                onOpenReports = onOpenReports,
+                onOpenBooksCategories = onOpenBooksCategories
+            )
         }
 
-        // Smart Insight Preview (only when real stored data produces insights)
+        // Smart Insight Preview
         if (state.smartInsights.isNotEmpty()) {
-            item {
+            item(key = "smart_insight") {
                 val topInsight = state.smartInsights.first()
                 val badgeColor = when (topInsight.severity) {
                     InsightSeverity.ALERT -> tokens.expense
@@ -404,114 +382,87 @@ fun DashboardScreen(
                 FintechCard(onClick = onOpenAnalytics) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(badgeColor.copy(alpha = 0.16f)),
+                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(badgeColor.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.AutoAwesome,
-                                contentDescription = "Smart insight",
-                                tint = badgeColor,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "Smart insight", tint = badgeColor, modifier = Modifier.size(20.dp))
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = topInsight.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = topInsight.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(topInsight.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(topInsight.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
             }
         }
 
-        // Expense Breakdown Donut Chart
-        item {
-            FintechCard {
-                SectionHeader(
-                    title = "Expense Breakdown (This Month)",
-                    actionText = "Analytics",
-                    onActionClick = onOpenAnalytics
+        // Customizable Ordered Dashboard Widgets
+        items(activeWidgets, key = { it.name }) { widgetId ->
+            when (widgetId) {
+                DashboardWidgetId.SAFE_TO_SPEND -> SafeToSpendCard(state = state, onClickBudgets = onOpenBudgets)
+                DashboardWidgetId.QUICK_ACTIONS -> QuickSmartActionsStrip(
+                    onScanReceipt = onOpenScanner,
+                    onVoiceEntry = onOpenVoiceEntry,
+                    onCalculator = onOpenCalculator,
+                    onTemplates = onOpenTemplates
                 )
-                Spacer(modifier = Modifier.height(14.dp))
-                ExpenseDonutChart(
-                    slices = monthlyBreakdownReport.categoryBreakdown,
-                    totalExpense = monthlyBreakdownReport.totalExpense,
-                    currency = currency,
-                    hideBalance = hideBalance
+                DashboardWidgetId.CALENDAR_PREVIEW -> SpendingCalendarPreviewCard(state = state, onOpenCalendar = onOpenCalendar)
+                DashboardWidgetId.UPCOMING_BILLS -> UpcomingBillsAndRenewalsCard(
+                    state = state,
+                    onOpenRecurring = onOpenRecurring,
+                    onOpenSubscriptions = onOpenSubscriptions,
+                    onOpenLoans = onOpenDebtsLoans
                 )
-            }
-        }
-
-        // Monthly Spending Graph (Vico)
-        item {
-            FintechCard {
-                SectionHeader(
-                    title = "Monthly Spending Trend",
-                    actionText = "Reports",
-                    onActionClick = onOpenAnalytics
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                VicoSpendingTrendChart(
-                    points = state.last6MonthsSeries,
-                    currency = currency,
-                    hideBalance = hideBalance
-                )
-            }
-        }
-
-        // Recent Transactions Header
-        item {
-            SectionHeader(
-                title = "Recent Transactions",
-                actionText = if (state.transactions.isNotEmpty()) "See all" else null,
-                onActionClick = onSeeAllTransactions
-            )
-        }
-
-        if (state.transactions.isEmpty()) {
-            item {
-                EmptyStateCard(
-                    icon = Icons.Default.ReceiptLong,
-                    title = "No transactions yet",
-                    subtitle = "Start logging your expenses or income, or load optional Demo Mode to explore charts and budgets.",
-                    actionLabel = "Try Demo Mode",
-                    onAction = onEnableDemoMode
-                )
-            }
-        } else {
-            item {
-                FintechCard {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        state.transactions.take(6).forEach { tx ->
-                            TransactionRowItem(
-                                transaction = tx,
-                                walletName = walletNameMap[tx.walletId] ?: "Wallet",
-                                categoryColorHex = categoryColorMap[tx.categoryId] ?: 0xFF94A3B8,
-                                currency = currency,
-                                hideBalance = hideBalance,
-                                onClick = { onTransactionClick(tx) }
+                DashboardWidgetId.BUDGET_PROGRESS -> DashboardBudgetProgressPreviewCard(state = state, onOpenBudgets = onOpenBudgets)
+                DashboardWidgetId.SAVINGS_GOALS -> DashboardSavingsGoalsPreviewCard(state = state, onOpenGoals = onOpenGoals)
+                DashboardWidgetId.SPENDING_GRAPH -> FintechCard {
+                    SectionHeader(title = "Monthly Spending Trend", actionText = "Reports", onActionClick = onOpenReports)
+                    Spacer(Modifier.height(12.dp))
+                    VicoSpendingTrendChart(points = state.last6MonthsSeries, currency = currency, hideBalance = hideBalance)
+                }
+                DashboardWidgetId.EXPENSE_BREAKDOWN -> FintechCard {
+                    SectionHeader(title = "Expense Breakdown (This Month)", actionText = "Analytics", onActionClick = onOpenAnalytics)
+                    Spacer(Modifier.height(14.dp))
+                    ExpenseDonutChart(slices = monthlyBreakdownReport.categoryBreakdown, totalExpense = monthlyBreakdownReport.totalExpense, currency = currency, hideBalance = hideBalance)
+                }
+                DashboardWidgetId.RECENT_TRANSACTIONS -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(
+                            title = "Recent Transactions",
+                            actionText = if (state.transactions.isNotEmpty()) "See all" else null,
+                            onActionClick = onSeeAllTransactions
+                        )
+                        if (state.transactions.isEmpty()) {
+                            EmptyStateCard(
+                                icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                                title = "No transactions yet",
+                                subtitle = "Start logging your expenses or income, or load optional Demo Mode to explore charts, calendars, budgets, and goals.",
+                                actionLabel = "Try Demo Mode",
+                                onAction = onEnableDemoMode
                             )
+                        } else {
+                            FintechCard {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    state.transactions.take(6).forEach { tx ->
+                                        TransactionRowItem(
+                                            transaction = tx,
+                                            walletName = walletNameMap[tx.walletId] ?: "Wallet",
+                                            categoryColorHex = categoryColorMap[tx.categoryId] ?: 0xFF94A3B8,
+                                            currency = currency,
+                                            hideBalance = hideBalance,
+                                            onClick = { onTransactionClick(tx) }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
         }
 
-        item { Spacer(modifier = Modifier.height(16.dp)) }
+        item(key = "bottom_spacer") { Spacer(Modifier.height(16.dp)) }
     }
 }
 
@@ -532,70 +483,11 @@ private fun HeroMetricTile(
             .padding(horizontal = 10.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(14.dp)
-            )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFB4C5E4),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFB4C5E4), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun QuickModuleCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    FintechCard(onClick = onClick, modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = accent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
-        )
+        Spacer(Modifier.height(4.dp))
+        Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

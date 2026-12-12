@@ -51,16 +51,16 @@ object AnalyticsCalculator {
         val periodTx = transactions.filter { it.timestamp in startMillis..endMillis }
         val prevTx = transactions.filter { it.timestamp in prevStartMillis..prevEndMillis }
 
-        val totalIncome = CurrencyFormatter.roundAmount(
-            periodTx.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+        val totalIncome = CurrencyFormatter.sumAmounts(
+            periodTx.filter { it.type == TransactionType.INCOME }.map { it.amount }
         )
-        val totalExpense = CurrencyFormatter.roundAmount(
-            periodTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        val totalExpense = CurrencyFormatter.sumAmounts(
+            periodTx.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
         )
-        val prevExpense = CurrencyFormatter.roundAmount(
-            prevTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        val prevExpense = CurrencyFormatter.sumAmounts(
+            prevTx.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
         )
-        val netSavings = CurrencyFormatter.roundAmount(totalIncome - totalExpense)
+        val netSavings = CurrencyFormatter.subtractAmounts(totalIncome, totalExpense)
         val savingsPct = if (totalIncome > 0.0) {
             ((netSavings / totalIncome) * 100.0).coerceIn(-999.0, 100.0)
         } else {
@@ -79,7 +79,7 @@ object AnalyticsCalculator {
         val breakdown = expenseTx
             .groupBy { it.categoryId to it.categoryName }
             .map { (key, list) ->
-                val sum = CurrencyFormatter.roundAmount(list.sumOf { it.amount })
+                val sum = CurrencyFormatter.sumAmounts(list.map { it.amount })
                 val pct = if (totalExpense > 0.0) (sum / totalExpense * 100.0).toFloat() else 0f
                 CategorySpendSlice(
                     categoryId = key.first,
@@ -199,8 +199,8 @@ object AnalyticsCalculator {
                     }
                     ChartPeriodPoint(
                         label = label,
-                        income = matching.filter { it.type == TransactionType.INCOME }.sumOf { it.amount },
-                        expense = matching.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                        income = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.INCOME }.map { it.amount }),
+                        expense = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.EXPENSE }.map { it.amount })
                     )
                 }
             }
@@ -216,8 +216,8 @@ object AnalyticsCalculator {
                     val matching = periodTx.filter { it.timestamp in s..e }
                     ChartPeriodPoint(
                         label = fmt.format(Date(s)),
-                        income = matching.filter { it.type == TransactionType.INCOME }.sumOf { it.amount },
-                        expense = matching.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                        income = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.INCOME }.map { it.amount }),
+                        expense = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.EXPENSE }.map { it.amount })
                     )
                 }
             }
@@ -230,8 +230,8 @@ object AnalyticsCalculator {
                     }
                     ChartPeriodPoint(
                         label = label,
-                        income = matching.filter { it.type == TransactionType.INCOME }.sumOf { it.amount },
-                        expense = matching.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                        income = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.INCOME }.map { it.amount }),
+                        expense = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.EXPENSE }.map { it.amount })
                     )
                 }
             }
@@ -243,8 +243,8 @@ object AnalyticsCalculator {
                     }
                     ChartPeriodPoint(
                         label = label,
-                        income = matching.filter { it.type == TransactionType.INCOME }.sumOf { it.amount },
-                        expense = matching.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                        income = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.INCOME }.map { it.amount }),
+                        expense = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.EXPENSE }.map { it.amount })
                     )
                 }
             }
@@ -270,10 +270,98 @@ object AnalyticsCalculator {
             }
             ChartPeriodPoint(
                 label = fmt.format(cal.time),
-                income = matching.filter { it.type == TransactionType.INCOME }.sumOf { it.amount },
-                expense = matching.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                income = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.INCOME }.map { it.amount }),
+                expense = CurrencyFormatter.sumAmounts(matching.filter { it.type == TransactionType.EXPENSE }.map { it.amount })
             )
         }
+    }
+
+    fun calculateCustomRangeReport(
+        transactions: List<TransactionEntity>,
+        categories: List<CategoryEntity>,
+        startMillis: Long,
+        endMillis: Long
+    ): AnalyticsReport {
+        val s = minOf(startMillis, endMillis)
+        val e = maxOf(startMillis, endMillis)
+        val periodTx = transactions.filter { it.timestamp in s..e }
+        val totalIncome = CurrencyFormatter.sumAmounts(
+            periodTx.filter { it.type == TransactionType.INCOME }.map { it.amount }
+        )
+        val totalExpense = CurrencyFormatter.sumAmounts(
+            periodTx.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
+        )
+        val netSavings = CurrencyFormatter.subtractAmounts(totalIncome, totalExpense)
+        val savingsPct = if (totalIncome > 0.0) {
+            ((netSavings / totalIncome) * 100.0).coerceIn(-999.0, 100.0)
+        } else 0.0
+        val days = (((e - s) / (24L * 60L * 60L * 1000L)) + 1L).coerceAtLeast(1L)
+        val avgDaily = CurrencyFormatter.roundAmount(totalExpense / days.toDouble())
+        val categoryColorMap = categories.associate { it.id to it.colorHex }
+        val breakdown = periodTx.filter { it.type == TransactionType.EXPENSE }
+            .groupBy { it.categoryId to it.categoryName }
+            .map { (key, list) ->
+                val sum = CurrencyFormatter.sumAmounts(list.map { it.amount })
+                val pct = if (totalExpense > 0.0) (sum / totalExpense * 100.0).toFloat() else 0f
+                CategorySpendSlice(
+                    categoryId = key.first,
+                    categoryName = key.second,
+                    amount = sum,
+                    percentage = pct,
+                    colorHex = categoryColorMap[key.first] ?: 0xFF94A3B8,
+                    transactionCount = list.size
+                )
+            }
+            .sortedByDescending { it.amount }
+
+        return AnalyticsReport(
+            period = ReportPeriod.MONTHLY,
+            totalIncome = totalIncome,
+            totalExpense = totalExpense,
+            netSavings = netSavings,
+            savingsPercentage = CurrencyFormatter.roundAmount(savingsPct),
+            averageDailyExpense = avgDaily,
+            previousPeriodExpense = 0.0,
+            periodChangePercent = null,
+            categoryBreakdown = breakdown,
+            trendSeries = buildLast6MonthsSeries(periodTx, e),
+            filteredTransactions = periodTx
+        )
+    }
+
+    data class CashFlowSummary(
+        val totalInflow: Double,
+        val totalOutflow: Double,
+        val netCashFlow: Double,
+        val monthlyBurnRate: Double,
+        val runwayMonths: Double?
+    )
+
+    fun calculateCashFlow(
+        transactions: List<TransactionEntity>,
+        currentTotalBalance: Double,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CashFlowSummary {
+        val last90DaysStart = nowMillis - 90L * 24L * 60L * 60L * 1000L
+        val recent = transactions.filter { it.timestamp >= last90DaysStart }
+        val inflow = CurrencyFormatter.sumAmounts(
+            recent.filter { it.type == TransactionType.INCOME }.map { it.amount }
+        )
+        val outflow = CurrencyFormatter.sumAmounts(
+            recent.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
+        )
+        val net = CurrencyFormatter.subtractAmounts(inflow, outflow)
+        val burnRate = CurrencyFormatter.roundAmount(outflow / 3.0)
+        val runway = if (burnRate > 0.0 && currentTotalBalance > 0.0) {
+            CurrencyFormatter.roundAmount(currentTotalBalance / burnRate)
+        } else null
+        return CashFlowSummary(
+            totalInflow = inflow,
+            totalOutflow = outflow,
+            netCashFlow = net,
+            monthlyBurnRate = burnRate,
+            runwayMonths = runway
+        )
     }
 
     private fun startOfDay(cal: Calendar): Long = (cal.clone() as Calendar).apply {

@@ -11,17 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePickerDialog
@@ -56,7 +54,6 @@ import com.example.ui.components.TransactionRowItem
 import com.example.ui.theme.PennyTrackThemeTokens
 import com.example.ui.viewmodel.PennyTrackUiState
 import com.example.ui.viewmodel.TransactionFilterState
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,10 +77,14 @@ fun TransactionsScreen(
     var showDateRangeDialog by remember { mutableStateOf(false) }
 
     val filteredIncome = remember(state.filteredTransactions) {
-        state.filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+        CurrencyFormatter.sumAmounts(
+            state.filteredTransactions.filter { it.type == TransactionType.INCOME }.map { it.amount }
+        )
     }
     val filteredExpense = remember(state.filteredTransactions) {
-        state.filteredTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        CurrencyFormatter.sumAmounts(
+            state.filteredTransactions.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
+        )
     }
     val grouped = remember(state.filteredTransactions) {
         state.filteredTransactions.groupBy { CurrencyFormatter.formatDate(it.timestamp, "dd MMM yyyy") }
@@ -128,23 +129,22 @@ fun TransactionsScreen(
 
     if (showDateRangeDialog) {
         val rangeState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = filter.startDateMillis,
-            initialSelectedEndDateMillis = filter.endDateMillis
+            initialSelectedStartDateMillis = filter.startDateMillis?.let {
+                CurrencyFormatter.localMillisToUtcPickerDate(it)
+            },
+            initialSelectedEndDateMillis = filter.endDateMillis?.let {
+                CurrencyFormatter.localMillisToUtcPickerDate(it)
+            }
         )
         DatePickerDialog(
             onDismissRequest = { showDateRangeDialog = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val start = rangeState.selectedStartDateMillis
-                        val end = rangeState.selectedEndDateMillis?.let {
-                            Calendar.getInstance().apply {
-                                timeInMillis = it
-                                set(Calendar.HOUR_OF_DAY, 23)
-                                set(Calendar.MINUTE, 59)
-                                set(Calendar.SECOND, 59)
-                            }.timeInMillis
-                        }
+                        val utcStart = rangeState.selectedStartDateMillis
+                        val utcEnd = rangeState.selectedEndDateMillis ?: utcStart
+                        val start = utcStart?.let { CurrencyFormatter.utcPickerDateToLocalDayStart(it) }
+                        val end = utcEnd?.let { CurrencyFormatter.utcPickerDateToLocalDayEnd(it) }
                         onFilterChange { it.copy(startDateMillis = start, endDateMillis = end) }
                         showDateRangeDialog = false
                     }
@@ -274,6 +274,12 @@ fun TransactionsScreen(
                         }
                     )
 
+                    FilterChip(
+                        selected = filter.favoritesOnly,
+                        onClick = { onFilterChange { it.copy(favoritesOnly = !it.favoritesOnly) } },
+                        label = { Text("Favourites") }
+                    )
+
                     if (filter.hasActiveFilters) {
                         TextButton(onClick = onClearFilters) {
                             Text("Reset")
@@ -322,7 +328,7 @@ fun TransactionsScreen(
             if (state.filteredTransactions.isEmpty()) {
                 item {
                     EmptyStateCard(
-                        icon = Icons.Default.ReceiptLong,
+                        icon = Icons.AutoMirrored.Filled.ReceiptLong,
                         title = if (filter.hasActiveFilters) "No matching transactions" else "No transaction history",
                         subtitle = if (filter.hasActiveFilters) {
                             "Try adjusting your search query or active date/category filters."

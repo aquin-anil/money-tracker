@@ -82,7 +82,6 @@ object SmartInsightsEngine {
 
         val matchingTypeCategories = categories.filter { it.type == type || it.name.equals("Other", true) }
 
-        // 1. Check user's actual transaction history first for personalized suggestion
         val historicalMatch = pastTransactions
             .filter { it.type == type && it.description.lowercase().contains(query) }
             .groupingBy { it.categoryId }
@@ -91,10 +90,10 @@ object SmartInsightsEngine {
             ?.key
 
         if (historicalMatch != null) {
-            categories.find { it.id == historicalMatch }?.let { return it }
+            categories.find { it.id == historicalMatch && (it.type == type || it.name.equals("Other", true)) }
+                ?.let { return it }
         }
 
-        // 2. Keyword match against known Indian & global merchant/expense terms
         for ((catName, keywords) in keywordCategoryMap) {
             if (keywords.any { keyword -> query.contains(keyword) }) {
                 matchingTypeCategories.find { it.name.equals(catName, ignoreCase = true) }?.let { return it }
@@ -119,7 +118,7 @@ object SmartInsightsEngine {
             txCal.get(Calendar.MONTH) == currentMonth && txCal.get(Calendar.YEAR) == currentYear
         }
 
-        val spentSoFar = currentMonthExpenses.sumOf { it.amount }
+        val spentSoFar = CurrencyFormatter.sumAmounts(currentMonthExpenses.map { it.amount })
         if (currentMonthExpenses.isEmpty()) {
             return SpendingPrediction(
                 projectedMonthExpense = 0.0,
@@ -136,7 +135,7 @@ object SmartInsightsEngine {
 
         return SpendingPrediction(
             projectedMonthExpense = projected,
-            spentSoFar = CurrencyFormatter.roundAmount(spentSoFar),
+            spentSoFar = spentSoFar,
             dailyAverageThisMonth = CurrencyFormatter.roundAmount(dailyAverage),
             daysElapsed = daysElapsed,
             daysInMonth = daysInMonth,
@@ -149,9 +148,12 @@ object SmartInsightsEngine {
         budgets: List<BudgetEntity>,
         recurring: List<RecurringTransactionEntity>,
         currency: CurrencyOption,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        budgetAlertsEnabled: Boolean = true,
+        unusualSpendingAlertsEnabled: Boolean = true,
+        recurringRemindersEnabled: Boolean = true
     ): List<SmartInsight> {
-        if (transactions.isEmpty()) return emptyList()
+        if (transactions.isEmpty() && (!recurringRemindersEnabled || recurring.isEmpty())) return emptyList()
 
         val insights = mutableListOf<SmartInsight>()
         val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
@@ -167,11 +169,15 @@ object SmartInsightsEngine {
             !((c.get(Calendar.MONTH) + 1) == currentMonth && c.get(Calendar.YEAR) == currentYear)
         }
 
-        val monthIncome = thisMonthTx.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-        val monthExpense = thisMonthTx.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+        val monthIncome = CurrencyFormatter.sumAmounts(
+            thisMonthTx.filter { it.type == TransactionType.INCOME }.map { it.amount }
+        )
+        val monthExpense = CurrencyFormatter.sumAmounts(
+            thisMonthTx.filter { it.type == TransactionType.EXPENSE }.map { it.amount }
+        )
 
-        // 1. Unusual spending detection (category spike vs historical monthly average)
-        if (prevMonthsTx.isNotEmpty()) {
+        // 1. Unusual spending detection (respects user toggle)
+        if (unusualSpendingAlertsEnabled && prevMonthsTx.isNotEmpty()) {
             val pastMonthCount = prevMonthsTx.map { tx ->
                 val c = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
                 "${c.get(Calendar.YEAR)}-${c.get(Calendar.MONTH)}"
@@ -180,12 +186,12 @@ object SmartInsightsEngine {
             val pastCategoryAvg = prevMonthsTx
                 .filter { it.type == TransactionType.EXPENSE }
                 .groupBy { it.categoryName }
-                .mapValues { (_, list) -> list.sumOf { it.amount } / pastMonthCount.toDouble() }
+                .mapValues { (_, list) -> CurrencyFormatter.sumAmounts(list.map { it.amount }) / pastMonthCount.toDouble() }
 
             val currentCategorySpend = thisMonthTx
                 .filter { it.type == TransactionType.EXPENSE }
                 .groupBy { it.categoryName }
-                .mapValues { (_, list) -> list.sumOf { it.amount } }
+                .mapValues { (_, list) -> CurrencyFormatter.sumAmounts(list.map { it.amount }) }
 
             currentCategorySpend.forEach { (category, spent) ->
                 val avg = pastCategoryAvg[category] ?: 0.0
@@ -204,38 +210,43 @@ object SmartInsightsEngine {
             }
         }
 
-        // 2. Budget alerts
+        // 2. Budget alerts (respects user toggle)
         val currentMonthBudgets = budgets.filter { it.month == currentMonth && it.year == currentYear }
-        for (budget in currentMonthBudgets) {
-            val spent = if (budget.categoryId == null) {
-                monthExpense
-            } else {
-                thisMonthTx.filter { it.type == TransactionType.EXPENSE && it.categoryId == budget.categoryId }
-                    .sumOf { it.amount }
-            }
-            if (budget.limitAmount > 0.0) {
-                val pct = ((spent / budget.limitAmount) * 100.0).roundToInt()
-                if (spent > budget.limitAmount) {
-                    val over = spent - budget.limitAmount
-                    insights.add(
-                        SmartInsight(
-                            id = "budget_over_${budget.id}",
-                            title = "${budget.categoryName} Over Budget",
-                            message = "Exceeded by ${CurrencyFormatter.format(over, currency)} ($pct% of ${CurrencyFormatter.format(budget.limitAmount, currency)} limit).",
-                            severity = InsightSeverity.ALERT,
-                            metricBadge = "$pct%"
-                        )
+        if (budgetAlertsEnabled) {
+            for (budget in currentMonthBudgets) {
+                val spent = if (budget.categoryId == null) {
+                    monthExpense
+                } else {
+                    CurrencyFormatter.sumAmounts(
+                        thisMonthTx.filter { it.type == TransactionType.EXPENSE && it.categoryId == budget.categoryId }
+                            .map { it.amount }
                     )
-                } else if (pct >= budget.alertThresholdPercent) {
-                    insights.add(
-                        SmartInsight(
-                            id = "budget_warn_${budget.id}",
-                            title = "Approaching ${budget.categoryName} Limit",
-                            message = "You've used $pct% of your budget. ${CurrencyFormatter.format(budget.limitAmount - spent, currency)} remains.",
-                            severity = InsightSeverity.WARNING,
-                            metricBadge = "$pct%"
+                }
+                if (budget.limitAmount > 0.0) {
+                    val pct = ((spent / budget.limitAmount) * 100.0).roundToInt()
+                    if (spent > budget.limitAmount) {
+                        val over = CurrencyFormatter.subtractAmounts(spent, budget.limitAmount)
+                        insights.add(
+                            SmartInsight(
+                                id = "budget_over_${budget.id}",
+                                title = "${budget.categoryName} Over Budget",
+                                message = "Exceeded by ${CurrencyFormatter.format(over, currency)} ($pct% of ${CurrencyFormatter.format(budget.limitAmount, currency)} limit).",
+                                severity = InsightSeverity.ALERT,
+                                metricBadge = "$pct%"
+                            )
                         )
-                    )
+                    } else if (pct >= budget.alertThresholdPercent) {
+                        val rem = CurrencyFormatter.subtractAmounts(budget.limitAmount, spent)
+                        insights.add(
+                            SmartInsight(
+                                id = "budget_warn_${budget.id}",
+                                title = "Approaching ${budget.categoryName} Limit",
+                                message = "You've used $pct% of your budget. ${CurrencyFormatter.format(rem, currency)} remains.",
+                                severity = InsightSeverity.WARNING,
+                                metricBadge = "$pct%"
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -266,7 +277,7 @@ object SmartInsightsEngine {
 
         // 4. Savings rate & Monthly summary tip
         if (monthIncome > 0.0) {
-            val netSavings = monthIncome - monthExpense
+            val netSavings = CurrencyFormatter.subtractAmounts(monthIncome, monthExpense)
             val savingsPct = ((netSavings / monthIncome) * 100.0).roundToInt()
             if (savingsPct >= 20) {
                 insights.add(
@@ -278,7 +289,7 @@ object SmartInsightsEngine {
                         metricBadge = "$savingsPct%"
                     )
                 )
-            } else if (netSavings >= 0) {
+            } else if (netSavings >= 0.0) {
                 insights.add(
                     SmartInsight(
                         id = "savings_tip",
@@ -305,7 +316,7 @@ object SmartInsightsEngine {
         val topCategory = thisMonthTx
             .filter { it.type == TransactionType.EXPENSE }
             .groupBy { it.categoryName }
-            .mapValues { (_, list) -> list.sumOf { it.amount } }
+            .mapValues { (_, list) -> CurrencyFormatter.sumAmounts(list.map { it.amount }) }
             .maxByOrNull { it.value }
 
         if (topCategory != null && monthExpense > 0.0) {
@@ -323,22 +334,24 @@ object SmartInsightsEngine {
             }
         }
 
-        // 6. Upcoming recurring commitments in next 7 days
-        val sevenDaysLater = nowMillis + 7L * 24L * 60L * 60L * 1000L
-        val upcomingBills = recurring.filter {
-            it.isActive && it.type == TransactionType.EXPENSE && it.nextDueDateMillis <= sevenDaysLater
-        }
-        if (upcomingBills.isNotEmpty()) {
-            val totalUpcoming = upcomingBills.sumOf { it.amount }
-            insights.add(
-                SmartInsight(
-                    id = "upcoming_bills",
-                    title = "${upcomingBills.size} Upcoming Bill${if (upcomingBills.size > 1) "s" else ""}",
-                    message = "Scheduled recurring expenses totaling ${CurrencyFormatter.format(totalUpcoming, currency)} are due within 7 days.",
-                    severity = InsightSeverity.WARNING,
-                    metricBadge = CurrencyFormatter.formatCompact(totalUpcoming, currency)
+        // 6. Upcoming recurring commitments in next 7 days (respects user toggle)
+        if (recurringRemindersEnabled) {
+            val sevenDaysLater = nowMillis + 7L * 24L * 60L * 60L * 1000L
+            val upcomingBills = recurring.filter {
+                it.isActive && it.type == TransactionType.EXPENSE && it.nextDueDateMillis <= sevenDaysLater
+            }
+            if (upcomingBills.isNotEmpty()) {
+                val totalUpcoming = CurrencyFormatter.sumAmounts(upcomingBills.map { it.amount })
+                insights.add(
+                    SmartInsight(
+                        id = "upcoming_bills",
+                        title = "${upcomingBills.size} Upcoming Bill${if (upcomingBills.size > 1) "s" else ""}",
+                        message = "Scheduled recurring expenses totaling ${CurrencyFormatter.format(totalUpcoming, currency)} are due within 7 days.",
+                        severity = InsightSeverity.WARNING,
+                        metricBadge = CurrencyFormatter.formatCompact(totalUpcoming, currency)
+                    )
                 )
-            )
+            }
         }
 
         return insights

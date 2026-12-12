@@ -62,6 +62,8 @@ fun AnalyticsScreen(
     onSelectPeriod: (ReportPeriod) -> Unit,
     onExportCsv: () -> Unit,
     onExportPdf: () -> Unit,
+    onOpenReports: () -> Unit = {},
+    onOpenNetWorth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val tokens = PennyTrackThemeTokens.colors
@@ -141,6 +143,53 @@ fun AnalyticsScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Export PDF")
                 }
+            }
+        }
+
+        // Open Full Reports & Preview Button + Net Worth Summary
+        item {
+            OutlinedButton(
+                onClick = onOpenReports,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().testTag("open_full_reports_button")
+            ) {
+                Icon(Icons.Default.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Open Custom Reports & In-App Preview")
+            }
+        }
+
+        // 90-Day Cash Flow Analysis & Runway
+        item {
+            val cf = state.cashFlowSummary
+            FintechCard(onClick = onOpenNetWorth) {
+                SectionHeader(
+                    title = "90-Day Cash Flow & Net Worth",
+                    actionText = "Net Worth",
+                    onActionClick = onOpenNetWorth
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Inflow (90d)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(CurrencyFormatter.formatCompact(cf.totalInflow, currency, hideBalance), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.income)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Outflow (90d)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(CurrencyFormatter.formatCompact(cf.totalOutflow, currency, hideBalance), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.expense)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Burn / Mo", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(CurrencyFormatter.formatCompact(cf.monthlyBurnRate, currency, hideBalance), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = tokens.warning)
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                val runwayText = cf.runwayMonths?.let { "${it.roundToInt()} months runway at current burn" } ?: "Positive net cash flow"
+                Text(
+                    text = "Net Cash Flow: ${CurrencyFormatter.format(cf.netCashFlow, currency, hideValue = hideBalance)} • $runwayText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

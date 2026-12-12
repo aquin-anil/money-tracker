@@ -188,8 +188,8 @@ fun SavingsGoalsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                val totalSaved = state.savingsGoals.sumOf { it.currentAmount }
-                val totalTarget = state.savingsGoals.sumOf { it.targetAmount }
+                val totalSaved = CurrencyFormatter.sumAmounts(state.savingsGoals.map { it.currentAmount })
+                val totalTarget = CurrencyFormatter.sumAmounts(state.savingsGoals.map { it.targetAmount })
                 FintechCard {
                     Text(
                         text = "Total Saved Towards Goals",
@@ -287,10 +287,10 @@ fun SavingsGoalsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { editingGoal = goal }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { editingGoal = goal }, modifier = Modifier.size(48.dp)) {
                                 Icon(Icons.Default.Edit, contentDescription = "Edit goal", modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { deletingGoal = goal }, modifier = Modifier.size(36.dp)) {
+                            IconButton(onClick = { deletingGoal = goal }, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     Icons.Default.DeleteOutline,
                                     contentDescription = "Delete goal",
@@ -353,7 +353,7 @@ fun SavingsGoalsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun GoalEditorDialog(
     existing: SavingsGoalEntity?,
@@ -363,10 +363,10 @@ private fun GoalEditorDialog(
 ) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var targetText by remember {
-        mutableStateOf(existing?.targetAmount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "")
+        mutableStateOf(existing?.targetAmount?.let { CurrencyFormatter.formatEditableAmount(it) } ?: "")
     }
     var currentText by remember {
-        mutableStateOf(existing?.currentAmount?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "0")
+        mutableStateOf(existing?.currentAmount?.let { CurrencyFormatter.formatEditableAmount(it) } ?: "0")
     }
     var targetDateMillis by remember {
         mutableLongStateOf(existing?.targetDateMillis ?: (System.currentTimeMillis() + 90L * 24 * 60 * 60 * 1000))
@@ -376,12 +376,16 @@ private fun GoalEditorDialog(
     var errorText by remember { mutableStateOf<String?>(null) }
 
     if (showDatePicker) {
-        val pickerState = rememberDatePickerState(initialSelectedDateMillis = targetDateMillis)
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = CurrencyFormatter.localMillisToUtcPickerDate(targetDateMillis)
+        )
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
                 TextButton(onClick = {
-                    pickerState.selectedDateMillis?.let { targetDateMillis = it }
+                    pickerState.selectedDateMillis?.let {
+                        targetDateMillis = CurrencyFormatter.utcPickerDateToLocalPreservingTime(it, targetDateMillis)
+                    }
                     showDatePicker = false
                 }) { Text("Select") }
             },
@@ -426,20 +430,27 @@ private fun GoalEditorDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Target: ${CurrencyFormatter.formatDate(targetDateMillis)}")
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     goalColors.forEach { hex ->
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(hex))
-                                .then(
-                                    if (selectedColor == hex) {
-                                        Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    } else Modifier
-                                )
-                                .clickable { selectedColor = hex }
-                        )
+                                .clickable { selectedColor = hex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .then(
+                                        if (selectedColor == hex) {
+                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else Modifier
+                                    )
+                            )
+                        }
                     }
                 }
                 errorText?.let {

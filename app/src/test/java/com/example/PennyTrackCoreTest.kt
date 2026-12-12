@@ -103,4 +103,115 @@ class PennyTrackCoreTest {
         val unlocked = com.example.data.local.UserPreferences(biometricEnabled = false)
         assertTrue(!unlocked.isAppLockEnabled)
     }
+
+    @Test
+    fun `bigdecimal monetary helpers prevent float drift, negative zero, and scientific notation`() {
+        assertEquals(0.30, CurrencyFormatter.addAmounts(0.1, 0.2), 0.0)
+        assertEquals(0.30, CurrencyFormatter.sumAmounts(listOf(0.1, 0.2)), 0.0)
+        assertEquals(0.0, CurrencyFormatter.subtractAmounts(100.0, 100.0), 0.0)
+        assertEquals("₹0", CurrencyFormatter.format(-0.001, CurrencyOption.INR))
+        assertEquals("10000000", CurrencyFormatter.formatEditableAmount(10_000_000.0))
+        assertEquals("0", CurrencyFormatter.formatEditableAmount(-0.0))
+        assertEquals("1234.5", CurrencyFormatter.formatEditableAmount(1234.50))
+    }
+
+    @Test
+    fun `date picker utc conversion preserves calendar day across western and eastern timezones`() {
+        val originalTz = java.util.TimeZone.getDefault()
+        try {
+            listOf("America/Los_Angeles", "Asia/Kolkata", "UTC").forEach { tzId ->
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(tzId))
+                val localCal = Calendar.getInstance().apply {
+                    set(2026, Calendar.MARCH, 15, 22, 45, 30)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val utcPickerMillis = CurrencyFormatter.localMillisToUtcPickerDate(localCal.timeInMillis)
+                val restoredStart = CurrencyFormatter.utcPickerDateToLocalDayStart(utcPickerMillis)
+                val restoredEnd = CurrencyFormatter.utcPickerDateToLocalDayEnd(utcPickerMillis)
+                val restoredTime = CurrencyFormatter.utcPickerDateToLocalPreservingTime(utcPickerMillis, localCal.timeInMillis)
+
+                val checkStart = Calendar.getInstance().apply { timeInMillis = restoredStart }
+                val checkEnd = Calendar.getInstance().apply { timeInMillis = restoredEnd }
+                val checkTime = Calendar.getInstance().apply { timeInMillis = restoredTime }
+
+                assertEquals(2026, checkStart.get(Calendar.YEAR))
+                assertEquals(Calendar.MARCH, checkStart.get(Calendar.MONTH))
+                assertEquals(15, checkStart.get(Calendar.DAY_OF_MONTH))
+                assertEquals(0, checkStart.get(Calendar.HOUR_OF_DAY))
+
+                assertEquals(15, checkEnd.get(Calendar.DAY_OF_MONTH))
+                assertEquals(23, checkEnd.get(Calendar.HOUR_OF_DAY))
+                assertEquals(59, checkEnd.get(Calendar.MINUTE))
+
+                assertEquals(15, checkTime.get(Calendar.DAY_OF_MONTH))
+                assertEquals(22, checkTime.get(Calendar.HOUR_OF_DAY))
+                assertEquals(45, checkTime.get(Calendar.MINUTE))
+            }
+        } finally {
+            java.util.TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Test
+    fun `backup parser rejects non-finite or negative amounts and sanitizes orphan references`() {
+        val badJson = """
+            {
+              "schemaVersion": 1,
+              "wallets": [{"id":1,"name":"Cash","type":"CASH","balance":100.0,"colorHex":1,"iconKey":"cash","isDefault":true,"createdAt":1}],
+              "categories": [],
+              "transactions": [{"id":1,"amount":-50.0,"type":"EXPENSE","categoryId":1,"categoryName":"Food","walletId":1,"paymentMethod":"CASH","description":"Bad","notes":"","timestamp":1,"recurringId":null,"createdAt":1}],
+              "budgets": []
+            }
+        """.trimIndent()
+        assertTrue(ExportManager.parseBackup(badJson).isFailure)
+
+        val orphanJson = """
+            {
+              "schemaVersion": 1,
+              "wallets": [{"id":10,"name":"  ","type":"CASH","balance":500.0,"colorHex":1,"iconKey":"","isDefault":true,"createdAt":1}],
+              "categories": [{"id":1,"name":"Food","type":"EXPENSE","iconKey":"food","colorHex":1,"isDefault":true}],
+              "transactions": [{"id":5,"amount":250.0,"type":"EXPENSE","categoryId":999,"categoryName":"Missing","walletId":888,"paymentMethod":"CASH","description":"   ","notes":"ok","timestamp":1,"recurringId":null,"createdAt":1}],
+              "budgets": [{"id":2,"categoryId":null,"categoryName":"Overall","limitAmount":1000.0,"month":15,"year":2026,"alertThresholdPercent":10}]
+            }
+        """.trimIndent()
+        val parsed = ExportManager.parseBackup(orphanJson)
+        assertTrue(parsed.isSuccess)
+        val entities = with(ExportManager) { parsed.getOrThrow().toEntities() }
+        assertEquals("Wallet", entities.wallets.first().name)
+        assertEquals(10L, entities.transactions.first().walletId)
+        assertEquals(1L, entities.transactions.first().categoryId)
+        assertEquals("Food", entities.transactions.first().description)
+        assertEquals(12, entities.budgets.first().month)
+        assertEquals(50, entities.budgets.first().alertThresholdPercent)
+    }
+
+    @Test
+    fun `smart insights engine honors budget, unusual spending, and recurring reminder toggles`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.MAY, 15, 12, 0, 0)
+        }.timeInMillis
+        val prevMonth = Calendar.getInstance().apply {
+            set(2026, Calendar.APRIL, 10, 12, 0, 0)
+        }.timeInMillis
+        val txs = listOf(
+            TransactionEntity(id = 1, amount = 100.0, type = TransactionType.EXPENSE, categoryId = 1, categoryName = "Food", walletId = 1, paymentMethod = PaymentMethod.UPI, description = "Apr Food", timestamp = prevMonth),
+            TransactionEntity(id = 2, amount = 500.0, type = TransactionType.EXPENSE, categoryId = 1, categoryName = "Food", walletId = 1, paymentMethod = PaymentMethod.UPI, description = "May Food", timestamp = now)
+        )
+        val budgets = listOf(
+            com.example.data.local.BudgetEntity(id = 1, categoryId = null, categoryName = "Overall Monthly", limitAmount = 400.0, month = 5, year = 2026, alertThresholdPercent = 80)
+        )
+        val recurring = listOf(
+            com.example.data.local.RecurringTransactionEntity(id = 1, title = "Internet", amount = 999.0, type = TransactionType.EXPENSE, categoryId = 7, categoryName = "Bills", walletId = 1, paymentMethod = PaymentMethod.UPI, frequency = com.example.data.model.RecurringFrequency.MONTHLY, nextDueDateMillis = now + 86_400_000L)
+        )
+
+        val allOn = SmartInsightsEngine.generateInsights(txs, budgets, recurring, CurrencyOption.INR, now, true, true, true)
+        assertTrue(allOn.any { it.id.startsWith("unusual_") })
+        assertTrue(allOn.any { it.id.startsWith("budget_over_") })
+        assertTrue(allOn.any { it.id == "upcoming_bills" })
+
+        val allOff = SmartInsightsEngine.generateInsights(txs, budgets, recurring, CurrencyOption.INR, now, false, false, false)
+        assertTrue(allOff.none { it.id.startsWith("unusual_") })
+        assertTrue(allOff.none { it.id.startsWith("budget_") })
+        assertTrue(allOff.none { it.id == "upcoming_bills" })
+    }
 }

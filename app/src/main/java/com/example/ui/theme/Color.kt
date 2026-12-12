@@ -10,6 +10,12 @@ val Navy800 = Color(0xFF152245)
 val Navy700 = Color(0xFF1F305E)
 val Navy600 = Color(0xFF2D437B)
 
+// AMOLED Pure Black Surfaces
+val AmoledBlack = Color(0xFF000000)
+val AmoledSurface = Color(0xFF07090F)
+val AmoledElevated = Color(0xFF0F131D)
+val AmoledBorder = Color(0xFF1D2436)
+
 // Crisp Alabaster Light Mode Surfaces
 val Slate50 = Color(0xFFF4F7FC)
 val Slate100 = Color(0xFFEAF0F9)

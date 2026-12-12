@@ -118,7 +118,7 @@ fun WalletsScreen(
         AlertDialog(
             onDismissRequest = { walletToDelete = null },
             title = { Text("Delete Wallet?") },
-            text = { Text("Delete \"${wallet.name}\"? Existing transactions linked to this wallet will remain in history.") },
+            text = { Text("Delete \"${wallet.name}\"? Existing transactions and recurring schedules linked to this wallet will be reassigned to another wallet.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -232,7 +232,7 @@ fun WalletsScreen(
                             Row {
                                 IconButton(
                                     onClick = { editingWallet = wallet },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Edit,
@@ -244,7 +244,7 @@ fun WalletsScreen(
                                 if (state.wallets.size > 1) {
                                     IconButton(
                                         onClick = { walletToDelete = wallet },
-                                        modifier = Modifier.size(36.dp)
+                                        modifier = Modifier.size(48.dp)
                                     ) {
                                         Icon(
                                             Icons.Default.DeleteOutline,
@@ -309,7 +309,7 @@ private fun WalletEditorDialog(
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var type by remember { mutableStateOf(existing?.type ?: WalletType.CUSTOM) }
     var balanceText by remember {
-        mutableStateOf(existing?.balance?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "0")
+        mutableStateOf(existing?.balance?.let { CurrencyFormatter.formatEditableAmount(it) } ?: "0")
     }
     var selectedColor by remember { mutableLongStateOf(existing?.colorHex ?: walletColorOptions.first()) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -346,20 +346,27 @@ private fun WalletEditorDialog(
                     }
                 }
                 Text("Accent Color", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     walletColorOptions.forEach { hex ->
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(Color(hex))
-                                .then(
-                                    if (selectedColor == hex) {
-                                        Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    } else Modifier
-                                )
-                                .clickable { selectedColor = hex }
-                        )
+                                .clickable { selectedColor = hex },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .then(
+                                        if (selectedColor == hex) {
+                                            Modifier.border(2.5.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else Modifier
+                                    )
+                            )
+                        }
                     }
                 }
                 errorText?.let {

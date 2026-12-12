@@ -4,16 +4,46 @@ import com.example.data.model.CurrencyOption
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
 object CurrencyFormatter {
 
+    private val utcTimeZone: TimeZone = TimeZone.getTimeZone("UTC")
+
     fun roundAmount(value: Double): Double {
         if (value.isNaN() || value.isInfinite()) return 0.0
-        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
+        val rounded = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).toDouble()
+        return if (rounded == 0.0) 0.0 else rounded
+    }
+
+    fun toBigDecimal(value: Double): BigDecimal {
+        if (value.isNaN() || value.isInfinite()) return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP)
+    }
+
+    fun sumAmounts(values: Iterable<Double>): Double {
+        var total = BigDecimal.ZERO
+        for (v in values) {
+            total = total.add(toBigDecimal(v))
+        }
+        return total.setScale(2, RoundingMode.HALF_UP).toDouble().let { if (it == 0.0) 0.0 else it }
+    }
+
+    fun addAmounts(a: Double, b: Double): Double =
+        toBigDecimal(a).add(toBigDecimal(b)).setScale(2, RoundingMode.HALF_UP).toDouble().let { if (it == 0.0) 0.0 else it }
+
+    fun subtractAmounts(a: Double, b: Double): Double =
+        toBigDecimal(a).subtract(toBigDecimal(b)).setScale(2, RoundingMode.HALF_UP).toDouble().let { if (it == 0.0) 0.0 else it }
+
+    fun formatEditableAmount(amount: Double): String {
+        val bd = toBigDecimal(amount)
+        if (bd.compareTo(BigDecimal.ZERO) == 0) return "0"
+        return bd.stripTrailingZeros().toPlainString()
     }
 
     fun format(
@@ -24,12 +54,12 @@ object CurrencyFormatter {
         forceDecimals: Boolean = false
     ): String {
         if (hideValue) return "${currency.symbol}••••••"
-        val rounded = roundAmount(amount)
-        val isNegative = rounded < 0.0
-        val absVal = abs(rounded)
-
-        val wholePart = absVal.toLong()
-        val fracCents = ((absVal - wholePart) * 100.0).roundToLong().coerceIn(0, 99)
+        val bd = toBigDecimal(amount)
+        val isNegative = bd.signum() < 0
+        val absBd = bd.abs()
+        val parts = absBd.divideAndRemainder(BigDecimal.ONE)
+        val wholePart = parts[0].toLong()
+        val fracCents = parts[1].movePointRight(2).setScale(0, RoundingMode.HALF_UP).toLong().coerceIn(0, 99)
 
         val formattedWhole = if (currency.useIndianGrouping) {
             formatIndianInteger(wholePart)
@@ -45,7 +75,7 @@ object CurrencyFormatter {
 
         val signPrefix = when {
             isNegative -> "-"
-            showSign && rounded > 0.0 -> "+"
+            showSign && bd.signum() > 0 -> "+"
             else -> ""
         }
 
@@ -58,8 +88,9 @@ object CurrencyFormatter {
         hideValue: Boolean = false
     ): String {
         if (hideValue) return "${currency.symbol}•••"
-        val isNegative = amount < 0
-        val absVal = abs(amount)
+        val clean = roundAmount(amount)
+        val isNegative = clean < 0.0
+        val absVal = abs(clean)
         val prefix = if (isNegative) "-${currency.symbol}" else currency.symbol
 
         return if (currency.useIndianGrouping) {
@@ -106,15 +137,15 @@ object CurrencyFormatter {
         if (!regex.matches(cleaned)) {
             return Result.failure(IllegalArgumentException("Enter a valid positive number (max 2 decimals)"))
         }
-        val parsed = cleaned.toDoubleOrNull()
+        val bd = runCatching { BigDecimal(cleaned).setScale(2, RoundingMode.HALF_UP) }.getOrNull()
             ?: return Result.failure(IllegalArgumentException("Invalid amount"))
-        if (!allowZero && parsed <= 0.0) {
+        if (!allowZero && bd.signum() <= 0) {
             return Result.failure(IllegalArgumentException("Amount must be greater than zero"))
         }
-        if (parsed > 99_99_99_999.99) {
+        if (bd > BigDecimal("999999999.99")) {
             return Result.failure(IllegalArgumentException("Amount exceeds maximum supported limit"))
         }
-        return Result.success(roundAmount(parsed))
+        return Result.success(bd.toDouble())
     }
 
     fun formatDate(millis: Long, pattern: String = "dd MMM yyyy"): String {
@@ -130,5 +161,72 @@ object CurrencyFormatter {
         )
         val monthName = months.getOrElse((month - 1).coerceIn(0, 11)) { "Month" }
         return "$monthName $year"
+    }
+
+    /**
+     * Converts a local epoch millisecond into UTC midnight millis for Material 3 DatePicker state,
+     * avoiding +/- 1 day shifts in non-UTC timezones.
+     */
+    fun localMillisToUtcPickerDate(localMillis: Long): Long {
+        val localCal = Calendar.getInstance().apply { timeInMillis = localMillis }
+        return Calendar.getInstance(utcTimeZone).apply {
+            clear()
+            set(
+                localCal.get(Calendar.YEAR),
+                localCal.get(Calendar.MONTH),
+                localCal.get(Calendar.DAY_OF_MONTH),
+                0, 0, 0
+            )
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts UTC midnight millis from Material 3 DatePicker back to local day start (00:00:00.000).
+     */
+    fun utcPickerDateToLocalDayStart(utcMillis: Long): Long {
+        val utcCal = Calendar.getInstance(utcTimeZone).apply { timeInMillis = utcMillis }
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+            set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts UTC midnight millis from Material 3 DatePicker back to local day end (23:59:59.999).
+     */
+    fun utcPickerDateToLocalDayEnd(utcMillis: Long): Long {
+        val utcCal = Calendar.getInstance(utcTimeZone).apply { timeInMillis = utcMillis }
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+            set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    /**
+     * Converts UTC midnight millis from Material 3 DatePicker into a local timestamp preserving the
+     * hour/minute/second of [referenceLocalMillis] so ordering stays intuitive.
+     */
+    fun utcPickerDateToLocalPreservingTime(
+        utcMillis: Long,
+        referenceLocalMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val utcCal = Calendar.getInstance(utcTimeZone).apply { timeInMillis = utcMillis }
+        return Calendar.getInstance().apply {
+            timeInMillis = referenceLocalMillis
+            set(Calendar.YEAR, utcCal.get(Calendar.YEAR))
+            set(Calendar.MONTH, utcCal.get(Calendar.MONTH))
+            set(Calendar.DAY_OF_MONTH, utcCal.get(Calendar.DAY_OF_MONTH))
+        }.timeInMillis
     }
 }

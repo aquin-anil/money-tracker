@@ -20,17 +20,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.EnhancedEncryption
 import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Savings
@@ -65,6 +68,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.LockReset
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.example.data.model.AccentPalette
 import com.example.data.model.AppLanguage
 import com.example.data.model.CurrencyOption
 import com.example.data.model.ThemeMode
@@ -76,19 +80,26 @@ import com.example.ui.viewmodel.PennyTrackUiState
 @Composable
 fun SettingsScreen(
     state: PennyTrackUiState,
+    onSuppressNextAutoLock: () -> Unit = {},
     onSelectCurrency: (CurrencyOption) -> Unit,
     onSelectTheme: (ThemeMode) -> Unit,
+    onSelectAccentPalette: (AccentPalette) -> Unit = {},
     onSelectLanguage: (AppLanguage) -> Unit,
     onToggleHideBalance: () -> Unit,
     onToggleHideInSwitcher: (Boolean) -> Unit,
     onToggleBudgetAlerts: (Boolean) -> Unit,
     onToggleUnusualAlerts: (Boolean) -> Unit,
     onToggleRecurringReminders: (Boolean) -> Unit,
+    onToggleSubscriptionReminders: (Boolean) -> Unit = {},
+    onToggleEmiReminders: (Boolean) -> Unit = {},
+    onToggleGoalReminders: (Boolean) -> Unit = {},
+    onToggleDailySummary: (Boolean) -> Unit = {},
     onSetPin: (String) -> Unit,
     onRemovePin: () -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onLockAppNow: () -> Unit,
     onExportJsonBackup: () -> Unit,
+    onExportEncryptedBackup: (String) -> Unit = {},
     onImportJsonBackup: () -> Unit,
     onExportCsv: () -> Unit,
     onExportPdf: () -> Unit,
@@ -97,6 +108,7 @@ fun SettingsScreen(
     onOpenWallets: () -> Unit,
     onOpenGoals: () -> Unit,
     onOpenRecurring: () -> Unit,
+    onOpenBooksCategories: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -112,8 +124,10 @@ fun SettingsScreen(
 
     var showCurrencyDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
+    var showAccentDialog by remember { mutableStateOf(false) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var showEncryptedExportDialog by remember { mutableStateOf(false) }
     var showDemoConfirm by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -124,6 +138,7 @@ fun SettingsScreen(
 
     fun requestNotifPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onSuppressNextAutoLock()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
@@ -195,6 +210,87 @@ fun SettingsScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showThemeDialog = false }) { Text("Close") } }
+        )
+    }
+
+    // Accent Palette Picker Dialog
+    if (showAccentDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccentDialog = false },
+            title = { Text("Accent Palette") },
+            text = {
+                Column {
+                    AccentPalette.entries.forEach { pal ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectAccentPalette(pal)
+                                    showAccentDialog = false
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = prefs.accentPalette == pal,
+                                onClick = {
+                                    onSelectAccentPalette(pal)
+                                    showAccentDialog = false
+                                }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(pal.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAccentDialog = false }) { Text("Close") } }
+        )
+    }
+
+    // Encrypted Backup Passphrase Dialog
+    if (showEncryptedExportDialog) {
+        var passphrase by remember { mutableStateOf("") }
+        var confirmPass by remember { mutableStateOf("") }
+        var passError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showEncryptedExportDialog = false },
+            title = { Text("Export Encrypted Backup (.ptbak)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Protect your full multi-book backup with AES-256-GCM encryption.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it; passError = null },
+                        label = { Text("Passphrase (min 6 chars)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("encrypted_export_passphrase")
+                    )
+                    OutlinedTextField(
+                        value = confirmPass,
+                        onValueChange = { confirmPass = it; passError = null },
+                        label = { Text("Confirm Passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    passError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (passphrase.length < 6) {
+                        passError = "Passphrase must be at least 6 characters"
+                    } else if (passphrase != confirmPass) {
+                        passError = "Passphrases do not match"
+                    } else {
+                        showEncryptedExportDialog = false
+                        onExportEncryptedBackup(passphrase)
+                    }
+                }) { Text("Create .ptbak") }
+            },
+            dismissButton = { TextButton(onClick = { showEncryptedExportDialog = false }) { Text("Cancel") } }
         )
     }
 
@@ -355,6 +451,13 @@ fun SettingsScreen(
                     subtitle = "${state.recurringTransactions.count { it.isActive }} active schedules",
                     onClick = onOpenRecurring
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.LibraryBooks,
+                    title = "Financial Books & Categories",
+                    subtitle = "${state.books.size} books • ${state.categories.size} categories",
+                    onClick = onOpenBooksCategories
+                )
             }
         }
 
@@ -378,6 +481,14 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 SettingsRow(
+                    icon = Icons.Default.Palette,
+                    title = "Accent Palette",
+                    subtitle = prefs.accentPalette.label,
+                    onClick = { showAccentDialog = true },
+                    modifier = Modifier.testTag("settings_accent_row")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsRow(
                     icon = Icons.Default.Language,
                     title = "Language",
                     subtitle = "${prefs.language.displayName} (${prefs.language.nativeName})",
@@ -392,7 +503,7 @@ fun SettingsScreen(
                 SettingsRow(
                     icon = Icons.Default.Lock,
                     title = "PIN Lock",
-                    subtitle = if (prefs.isPinEnabled) "Enabled (4-digit SHA-256 protected)" else "Off — tap to set PIN",
+                    subtitle = if (prefs.isPinEnabled) "Enabled (4-digit PBKDF2-protected)" else "Off — tap to set PIN",
                     onClick = { showPinSetupDialog = true },
                     modifier = Modifier.testTag("settings_pin_row")
                 )
@@ -414,7 +525,10 @@ fun SettingsScreen(
                     enabled = biometricAvailability == BiometricAvailability.AVAILABLE,
                     onCheckedChange = onToggleBiometric,
                     onRowClick = if (biometricAvailability == BiometricAvailability.NONE_ENROLLED) {
-                        { SecurityHelper.openBiometricEnrollSettings(context) }
+                        {
+                            onSuppressNextAutoLock()
+                            SecurityHelper.openBiometricEnrollSettings(context)
+                        }
                     } else null,
                     modifier = Modifier.testTag("settings_biometric_row")
                 )
@@ -482,6 +596,50 @@ fun SettingsScreen(
                         onToggleRecurringReminders(enabled)
                     }
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsSwitchRow(
+                    icon = Icons.Default.Notifications,
+                    title = "Subscription Renewal Alerts",
+                    subtitle = "Remind before upcoming streaming & service renewals",
+                    checked = prefs.subscriptionRemindersEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) requestNotifPermissionIfNeeded()
+                        onToggleSubscriptionReminders(enabled)
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsSwitchRow(
+                    icon = Icons.Default.Notifications,
+                    title = "EMI Due Date Alerts",
+                    subtitle = "Notify 3 days before scheduled loan EMI installments",
+                    checked = prefs.emiRemindersEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) requestNotifPermissionIfNeeded()
+                        onToggleEmiReminders(enabled)
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsSwitchRow(
+                    icon = Icons.Default.Savings,
+                    title = "Savings Goal Milestones",
+                    subtitle = "Celebrate 50%+ savings goal milestones offline",
+                    checked = prefs.savingsGoalRemindersEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) requestNotifPermissionIfNeeded()
+                        onToggleGoalReminders(enabled)
+                    }
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsSwitchRow(
+                    icon = Icons.Default.Notifications,
+                    title = "Daily Expense Summary",
+                    subtitle = "Show daily local summary of logged income & spend",
+                    checked = prefs.dailySummaryEnabled,
+                    onCheckedChange = { enabled ->
+                        if (enabled) requestNotifPermissionIfNeeded()
+                        onToggleDailySummary(enabled)
+                    }
+                )
             }
         }
 
@@ -489,17 +647,25 @@ fun SettingsScreen(
         item {
             SettingsGroupCard(title = "Backup, Restore & Export") {
                 SettingsRow(
+                    icon = Icons.Default.EnhancedEncryption,
+                    title = "Export Encrypted Backup (.ptbak)",
+                    subtitle = "AES-256-GCM passphrase-protected archive of all books",
+                    onClick = { showEncryptedExportDialog = true },
+                    modifier = Modifier.testTag("export_encrypted_backup_row")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                SettingsRow(
                     icon = Icons.Default.Backup,
                     title = "Export JSON Backup",
-                    subtitle = "Save wallets, categories, transactions, budgets & goals",
+                    subtitle = "Save unencrypted JSON snapshot of all books & records",
                     onClick = onExportJsonBackup,
                     modifier = Modifier.testTag("export_json_backup_row")
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 SettingsRow(
                     icon = Icons.Default.Restore,
-                    title = "Restore from JSON Backup",
-                    subtitle = "Import a previous PennyTrack backup file",
+                    title = "Restore Backup (.ptbak or .json)",
+                    subtitle = "Import an encrypted or JSON PennyTrack backup",
                     onClick = onImportJsonBackup,
                     modifier = Modifier.testTag("import_json_backup_row")
                 )

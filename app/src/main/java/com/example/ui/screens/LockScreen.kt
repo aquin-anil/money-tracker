@@ -32,27 +32,44 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 @Composable
 fun LockScreen(
     isPinEnabled: Boolean,
     biometricEnabled: Boolean,
+    failedPinAttempts: Int = 0,
+    pinLockoutUntilMillis: Long = 0L,
     onVerifyPin: (String) -> Boolean,
     onRequestBiometric: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val remainingLockSeconds = ((pinLockoutUntilMillis - nowMillis).coerceAtLeast(0L) + 999L) / 1000L
+    val isLockedOut = remainingLockSeconds > 0L
+
+    LaunchedEffect(pinLockoutUntilMillis) {
+        nowMillis = System.currentTimeMillis()
+        while (pinLockoutUntilMillis > nowMillis) {
+            delay(1_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (biometricEnabled) {
@@ -61,14 +78,14 @@ fun LockScreen(
     }
 
     fun appendDigit(digit: String) {
-        if (enteredPin.length >= 4) return
+        if (isLockedOut || enteredPin.length >= 4) return
         val next = enteredPin + digit
         enteredPin = next
         errorMessage = null
         if (next.length == 4) {
             val valid = onVerifyPin(next)
             if (!valid) {
-                errorMessage = "Incorrect PIN. Try again."
+                errorMessage = "Incorrect PIN (${failedPinAttempts + 1} failed attempt${if (failedPinAttempts == 0) "" else "s"})."
                 enteredPin = ""
             }
         }
@@ -141,9 +158,15 @@ fun LockScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
             Text(
-                text = errorMessage ?: " ",
+                text = when {
+                    isLockedOut -> "Too many failed attempts. Try again in ${remainingLockSeconds}s."
+                    errorMessage != null -> errorMessage!!
+                    else -> " "
+                },
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("lock_error_message")
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -158,7 +181,11 @@ fun LockScreen(
                 rows.forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         row.forEach { digit ->
-                            KeypadDigitButton(digit = digit, onClick = { appendDigit(digit) })
+                            KeypadDigitButton(
+                                digit = digit,
+                                enabled = !isLockedOut,
+                                onClick = { appendDigit(digit) }
+                            )
                         }
                     }
                 }
@@ -183,12 +210,16 @@ fun LockScreen(
                             )
                         }
                     }
-                    KeypadDigitButton(digit = "0", onClick = { appendDigit("0") })
+                    KeypadDigitButton(
+                        digit = "0",
+                        enabled = !isLockedOut,
+                        onClick = { appendDigit("0") }
+                    )
                     Box(
                         modifier = Modifier
                             .size(68.dp)
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(enabled = !isLockedOut) {
                                 if (enteredPin.isNotEmpty()) {
                                     enteredPin = enteredPin.dropLast(1)
                                 }
@@ -217,7 +248,6 @@ fun LockScreen(
                 }
             }
         } else {
-            // Biometric-only Startup Unlock Card
             Spacer(modifier = Modifier.height(32.dp))
 
             Button(
@@ -267,13 +297,14 @@ fun LockScreen(
 }
 
 @Composable
-private fun KeypadDigitButton(digit: String, onClick: () -> Unit) {
+private fun KeypadDigitButton(digit: String, enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(68.dp)
             .clip(CircleShape)
+            .alpha(if (enabled) 1f else 0.4f)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .testTag("pin_key_$digit"),
         contentAlignment = Alignment.Center
     ) {

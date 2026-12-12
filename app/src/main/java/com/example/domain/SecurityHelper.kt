@@ -18,6 +18,8 @@ import androidx.fragment.app.FragmentActivity
 import com.example.R
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 enum class BiometricAvailability {
     AVAILABLE,
@@ -28,6 +30,9 @@ enum class BiometricAvailability {
 object SecurityHelper {
 
     private const val CHANNEL_ID = "pennytrack_alerts"
+    private const val PBKDF2_PREFIX = "pbkdf2:"
+    private const val PBKDF2_ITERATIONS = 12_000
+    private const val PBKDF2_KEY_BITS = 256
 
     fun generateSalt(): String {
         val bytes = ByteArray(16)
@@ -36,6 +41,18 @@ object SecurityHelper {
     }
 
     fun hashPin(pin: String, salt: String): String {
+        val saltBytes = Base64.decode(salt, Base64.NO_WRAP)
+        val spec = PBEKeySpec(pin.toCharArray(), saltBytes, PBKDF2_ITERATIONS, PBKDF2_KEY_BITS)
+        return try {
+            val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val derived = factory.generateSecret(spec).encoded
+            PBKDF2_PREFIX + Base64.encodeToString(derived, Base64.NO_WRAP)
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    internal fun legacySha256HashPin(pin: String, salt: String): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val input = "$salt:$pin:pennytrack_v1".toByteArray(Charsets.UTF_8)
         val hashed = digest.digest(input)
@@ -44,8 +61,13 @@ object SecurityHelper {
 
     fun verifyPin(pin: String, expectedHash: String?, salt: String?): Boolean {
         if (expectedHash.isNullOrBlank() || salt.isNullOrBlank()) return false
+        val computed = if (expectedHash.startsWith(PBKDF2_PREFIX)) {
+            runCatching { hashPin(pin, salt) }.getOrNull() ?: return false
+        } else {
+            legacySha256HashPin(pin, salt)
+        }
         return MessageDigest.isEqual(
-            hashPin(pin, salt).toByteArray(Charsets.UTF_8),
+            computed.toByteArray(Charsets.UTF_8),
             expectedHash.toByteArray(Charsets.UTF_8)
         )
     }

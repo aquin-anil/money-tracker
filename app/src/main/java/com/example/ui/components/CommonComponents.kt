@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.School
@@ -69,7 +69,7 @@ fun categoryIconFor(keyOrName: String): ImageVector {
         "education" -> Icons.Default.School
         "entertainment" -> Icons.Default.Movie
         "health" -> Icons.Default.LocalHospital
-        "bills" -> Icons.Default.ReceiptLong
+        "bills" -> Icons.AutoMirrored.Filled.ReceiptLong
         "salary" -> Icons.Default.Payments
         "business" -> Icons.Default.BusinessCenter
         "freelancing" -> Icons.Default.Work
